@@ -1,0 +1,163 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny all paths unless explicitly granted below.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(playerId) {
+      return isVerifiedUser() && request.auth.uid == playerId;
+    }
+
+    // --- Validation Blueprint ---
+    function isValidPlayerSave(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'sprayCans',
+          'highScore',
+          'dogHighScoreToBeat',
+          'currentLevel',
+          'selectedKitten',
+          'unlockedLetterBank',
+          'unlockedStyles',
+          'defeatedDogAtSkate',
+          'skateBestScore',
+          'skateChallengeLetters',
+          'skateUpgrades',
+          'billboardPieces',
+          'completedBonusWords',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'sprayCans',
+          'highScore',
+          'dogHighScoreToBeat',
+          'currentLevel',
+          'selectedKitten',
+          'unlockedLetterBank',
+          'unlockedStyles',
+          'defeatedDogAtSkate',
+          'skateBestScore',
+          'skateChallengeLetters',
+          'skateUpgrades',
+          'billboardPieces',
+          'completedBonusWords',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.sprayCans is int &&
+        data.sprayCans >= 0 &&
+        data.sprayCans <= 100000 &&
+        data.highScore is int &&
+        data.highScore >= 0 &&
+        data.highScore <= 100000000 &&
+        data.dogHighScoreToBeat is int &&
+        data.dogHighScoreToBeat >= 0 &&
+        data.dogHighScoreToBeat <= 100000000 &&
+        data.currentLevel is int &&
+        data.currentLevel >= 1 &&
+        data.currentLevel <= 999 &&
+        data.selectedKitten is string &&
+        data.selectedKitten.size() <= 16 &&
+        data.selectedKitten in ['ginger', 'tuxedo', 'calico'] &&
+        data.unlockedLetterBank is map &&
+        data.unlockedLetterBank.size() <= 52 &&
+        data.unlockedStyles is list &&
+        data.unlockedStyles.size() >= 1 &&
+        data.unlockedStyles.size() <= 4 &&
+        data.unlockedStyles[0] is string &&
+        data.unlockedStyles.hasOnly(['tag', 'block', 'bubble', 'wildstyle']) &&
+        data.defeatedDogAtSkate is bool &&
+        data.skateBestScore is int &&
+        data.skateBestScore >= 0 &&
+        data.skateBestScore <= 100000000 &&
+        data.skateChallengeLetters is list &&
+        data.skateChallengeLetters.size() <= 5 &&
+        (data.skateChallengeLetters.size() == 0 || data.skateChallengeLetters[0] is string) &&
+        data.skateChallengeLetters.hasOnly(['S', 'K', 'A', 'T', 'E']) &&
+        data.skateUpgrades is map &&
+        data.skateUpgrades.keys().hasAll(['bearings', 'springs', 'magnet']) &&
+        data.skateUpgrades.keys().hasOnly(['bearings', 'springs', 'magnet']) &&
+        data.skateUpgrades.bearings is int &&
+        data.skateUpgrades.bearings >= 0 &&
+        data.skateUpgrades.bearings <= 3 &&
+        data.skateUpgrades.springs is int &&
+        data.skateUpgrades.springs >= 0 &&
+        data.skateUpgrades.springs <= 3 &&
+        data.skateUpgrades.magnet is int &&
+        data.skateUpgrades.magnet >= 0 &&
+        data.skateUpgrades.magnet <= 3 &&
+        data.billboardPieces is list &&
+        data.billboardPieces.size() <= 120 &&
+        (data.billboardPieces.size() == 0 || data.billboardPieces[0] is map) &&
+        data.completedBonusWords is list &&
+        data.completedBonusWords.size() <= 50 &&
+        (data.completedBonusWords.size() == 0 || data.completedBonusWords[0] is string) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /players/{playerId} ---
+    match /players/{playerId} {
+      allow get: if isValidId(playerId) && isOwner(playerId);
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(playerId) &&
+        isValidPlayerSave(incoming()) &&
+        isOwner(playerId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(playerId) &&
+        isValidPlayerSave(incoming()) &&
+        isOwner(playerId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'sprayCans',
+          'highScore',
+          'dogHighScoreToBeat',
+          'currentLevel',
+          'selectedKitten',
+          'unlockedLetterBank',
+          'unlockedStyles',
+          'defeatedDogAtSkate',
+          'skateBestScore',
+          'skateChallengeLetters',
+          'skateUpgrades',
+          'billboardPieces',
+          'completedBonusWords',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(playerId) && isOwner(playerId);
+    }
+  }
+}

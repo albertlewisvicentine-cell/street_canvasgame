@@ -1,0 +1,108 @@
+{
+  "entities": {
+    "PlayerProgress": {
+      "title": "PlayerProgress",
+      "description": "Cloud-saved rollerblading kitten progression, unlocked letters, graffiti styles, skate upgrades, and overhead billboard canvas layout.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the player who owns this save file."
+        },
+        "sprayCans": {
+          "type": "integer",
+          "description": "Current Spray Paint Can currency count."
+        },
+        "highScore": {
+          "type": "integer",
+          "description": "Highest single-run course score achieved."
+        },
+        "dogHighScoreToBeat": {
+          "type": "integer",
+          "description": "Current Skateboarding Dog score target."
+        },
+        "currentLevel": {
+          "type": "integer",
+          "description": "Current junkyard park level number."
+        },
+        "selectedKitten": {
+          "type": "string",
+          "enum": ["ginger", "tuxedo", "calico"],
+          "maxLength": 16,
+          "description": "Selected rollerblading kitten character skin."
+        },
+        "unlockedLetterBank": {
+          "type": "object",
+          "description": "Map of unlocked Capital (A-Z) and lowercase (a-z) letter characters to available counts."
+        },
+        "unlockedStyles": {
+          "type": "array",
+          "description": "Owned billboard graffiti styles (tag, block, bubble, wildstyle)."
+        },
+        "defeatedDogAtSkate": {
+          "type": "boolean",
+          "description": "Whether the player collected all 5/5 letters in S.K.A.T.E. Showdown to unlock Wild Style."
+        },
+        "skateBestScore": {
+          "type": "integer",
+          "description": "Highest total score achieved in the S.K.A.T.E. Showdown."
+        },
+        "skateChallengeLetters": {
+          "type": "array",
+          "description": "Recorded S.K.A.T.E. challenge letters collected first in Showdown progression."
+        },
+        "skateUpgrades": {
+          "type": "object",
+          "description": "Installed skate upgrade levels (bearings, springs, magnet)."
+        },
+        "billboardPieces": {
+          "type": "array",
+          "description": "Placed graffiti letter pieces painted onto the overhead shop billboard."
+        },
+        "completedBonusWords": {
+          "type": "array",
+          "description": "Completed level bonus words."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the cloud save was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest cloud save sync."
+        }
+      },
+      "required": [
+        "ownerId",
+        "sprayCans",
+        "highScore",
+        "dogHighScoreToBeat",
+        "currentLevel",
+        "selectedKitten",
+        "unlockedLetterBank",
+        "unlockedStyles",
+        "defeatedDogAtSkate",
+        "skateBestScore",
+        "skateChallengeLetters",
+        "skateUpgrades",
+        "billboardPieces",
+        "completedBonusWords",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/players/{playerId}": {
+      "schema": {
+        "$ref": "#/entities/PlayerProgress"
+      },
+      "description": "Per-user cloud save document storing all Street Canvas! game progression, keyed by Firebase Auth UID."
+    }
+  }
+}

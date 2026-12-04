@@ -1,0 +1,6 @@
+{
+  "name": "Street Canvas!",
+  "description": "Rollerblading kittens shred a junkyard skatepark, pull tricks to unlock capital and lowercase letters, spend spray cans on graffiti styles, and duel the junkyard dog at S.K.A.T.E. to paint the overhead billboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
