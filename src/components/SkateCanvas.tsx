@@ -1,9 +1,22 @@
 import React, { useEffect, useRef } from 'react';
 import { soundFX } from '../game/audio';
-import { drawGraffitiGlyph } from '../game/graffitiRenderer';
+import { drawBillboardSurface, drawFreehandStroke, drawGraffitiGlyph } from '../game/graffitiRenderer';
 import { GROUND_Y, buildDuelArena } from '../game/levels';
 import {
+  drawCourseSpillwayBackdrop,
+  drawCourseSpillwayFloor,
+  drawSpillwayFloor,
+  drawSpillwayHazard,
+  drawSpillwayLedge,
+  drawSpillwayRail,
+  drawSpillwayRamp,
+  drawSpillwaySkyAndParallax,
+  drawSpillwayTireStack,
+} from '../game/spillwayBackdrop';
+import {
   BillboardPiece,
+  BillboardStroke,
+  BillboardSurfaceId,
   KITTEN_SKINS,
   KittenId,
   LevelConfig,
@@ -40,6 +53,8 @@ interface SkateCanvasProps {
   kittenId: KittenId;
   skateUpgrades: Record<SkateUpgradeId, number>;
   billboardPieces: BillboardPiece[];
+  billboardSurface?: BillboardSurfaceId;
+  billboardStrokes?: BillboardStroke[];
   duelRound?: SkateDuelRound;
   duelRoundActive?: boolean;
   duelRoundKey?: number;
@@ -74,13 +89,15 @@ interface FloatingCallout {
 const VIRTUAL_W = 1280;
 const VIRTUAL_H = 560;
 
-export const SkateCanvas: React.FC<SkateCanvasProps> = ({
+const SkateCanvasInner: React.FC<SkateCanvasProps> = ({
   mode,
   paused,
   levelConfig,
   kittenId,
   skateUpgrades,
   billboardPieces,
+  billboardSurface = 'panel',
+  billboardStrokes = [],
   duelRound,
   duelRoundActive = false,
   duelRoundKey = 0,
@@ -95,6 +112,12 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
 
   const billboardRef = useRef(billboardPieces);
   billboardRef.current = billboardPieces;
+
+  const billboardSurfaceRef = useRef(billboardSurface);
+  billboardSurfaceRef.current = billboardSurface;
+
+  const billboardStrokesRef = useRef(billboardStrokes);
+  billboardStrokesRef.current = billboardStrokes;
 
   const duelActiveRef = useRef(duelRoundActive);
   duelActiveRef.current = duelRoundActive;
@@ -133,10 +156,14 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
     const cans =
       mode === 'course' ? levelConfig.cans.map((c) => ({ ...c })) : [];
 
-    // Player physics state
+    // Player physics state (in duel, start on the left 5 ft ledge facing Center Top)
+    const duelCenterX = duelArena.width * 0.5;
+    const duelPlayerStartX = duelCenterX - 480;
+    const duelDogStartX = duelCenterX + 480;
+
     const player = {
-      x: mode === 'course' ? 140 : 280,
-      y: GROUND_Y,
+      x: mode === 'course' ? 140 : duelPlayerStartX,
+      y: mode === 'course' ? GROUND_Y : GROUND_Y - 50,
       vx: mode === 'course' ? 260 : 0,
       vy: 0,
       facing: 1 as 1 | -1,
@@ -159,10 +186,10 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
       skateWheelAngle: 0,
     };
 
-    // Skateboarding Dog opponent state (active in Duel mode)
+    // Skateboarding Dog opponent state (active in Duel mode, symmetric on right 5 ft ledge)
     const dog = {
-      x: 1320,
-      y: GROUND_Y,
+      x: duelDogStartX,
+      y: GROUND_Y - 50,
       vx: 0,
       vy: 0,
       facing: -1 as 1 | -1,
@@ -197,7 +224,10 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
     };
 
     let lastDuelRoundKey = duelResetSignalRef.current;
-    let cameraX = 0;
+    let cameraX =
+      mode === 'duel'
+        ? Math.max(0, Math.min(duelArena.width - VIRTUAL_W, duelCenterX - VIRTUAL_W * 0.5))
+        : 0;
     let shakeTimer = 0;
     let shakeMag = 0;
     let hitstopTimer = 0;
@@ -305,27 +335,39 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
     window.addEventListener('keyup', handleKeyUp);
     window.addEventListener('blur', handleBlur);
 
+    let lastHudSignature = '';
     const pushHud = (force = false) => {
       const now = performance.now();
-      if (!force && now - lastHudPush < 70) return;
-      lastHudPush = now;
+      if (!force && now - lastHudPush < 95) return;
       const progressPct =
         mode === 'course'
           ? Math.max(0, Math.min(100, Math.round((player.x / (levelConfig.length - 160)) * 100)))
           : 0;
+      const roundedScore = Math.round(stats.score);
+      const roundedDog = Math.round(dog.score);
+      const label = stats.activeTrickLabelTimer > 0 ? stats.activeTrickLabel : '';
+      const trickFlow =
+        player.grinding || player.activeAirTrick !== null || player.trickFlowTimer > 0;
+      const speedPct = Math.min(100, Math.round((Math.abs(player.vx) / (560 * bearingsBonus)) * 100));
+
+      const sig = `${roundedScore}|${stats.comboCount}|${stats.comboMultiplier}|${label}|${stats.cansCollected}|${stats.unlockedLetters.length}|${progressPct}|${speedPct}|${trickFlow ? 1 : 0}|${stats.duelRaceWinner ?? ''}|${roundedDog}|${stats.duelSeqIndex}`;
+      if (!force && sig === lastHudSignature) return;
+      lastHudSignature = sig;
+      lastHudPush = now;
+
       callbacksRef.current.onHudUpdate({
-        score: Math.round(stats.score),
+        score: roundedScore,
         comboCount: stats.comboCount,
         comboMultiplier: stats.comboMultiplier,
-        activeTrickLabel: stats.activeTrickLabelTimer > 0 ? stats.activeTrickLabel : '',
+        activeTrickLabel: label,
         cansCollected: stats.cansCollected,
         unlockedLetters: [...stats.unlockedLetters],
         progressPct,
-        speedPct: Math.min(100, Math.round((Math.abs(player.vx) / (560 * bearingsBonus)) * 100)),
-        trickFlowActive: player.grinding || player.activeAirTrick !== null || player.trickFlowTimer > 0,
+        speedPct,
+        trickFlowActive: trickFlow,
         roundTricksDone: Array.from(stats.roundTricksDone),
         duelRaceWinner: stats.duelRaceWinner,
-        dogLiveScore: Math.round(dog.score),
+        dogLiveScore: roundedDog,
         duelSeqIndex: stats.duelSeqIndex,
       });
     };
@@ -410,8 +452,8 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
       // Check if S.K.A.T.E. duel round reset occurred
       if (mode === 'duel' && duelResetSignalRef.current !== lastDuelRoundKey) {
         lastDuelRoundKey = duelResetSignalRef.current;
-        player.x = 280;
-        player.y = GROUND_Y;
+        player.x = duelPlayerStartX;
+        player.y = GROUND_Y - 50;
         player.vx = 0;
         player.vy = 0;
         player.facing = 1;
@@ -423,8 +465,8 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
         player.recentSpecificTrick = null;
         player.recentSpecificTimer = 0;
 
-        dog.x = 1320;
-        dog.y = GROUND_Y;
+        dog.x = duelDogStartX;
+        dog.y = GROUND_Y - 50;
         dog.vx = 0;
         dog.vy = 0;
         dog.facing = -1;
@@ -708,6 +750,7 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
       // Obstacle collisions
       let onRail = false;
       let onRamp = false;
+      let onLedge = false;
 
       for (const obs of obstacles) {
         if (obs.kind === 'rail') {
@@ -750,6 +793,69 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
               spawnParticles(player.x - player.facing * 8, player.y + 2, 2, '#FACC15', 'spark', 150);
             }
           }
+        } else if (obs.kind === 'ledge') {
+          const topY = obs.y - obs.height;
+          const withinTopX = player.x >= obs.x - 10 && player.x <= obs.x + obs.width + 10;
+          const landingOnTop =
+            player.vy >= -60 && prevY <= topY + 24 && player.y >= topY - 6;
+          if (withinTopX && landingOnTop) {
+            if (!player.grounded && player.vy > 180) {
+              soundFX.land(player.vy > 520);
+              player.squashX = 1.22;
+              player.squashY = 0.78;
+              spawnParticles(player.x, topY, 5, '#CBD5E1', 'dust', 95);
+            }
+            player.y = topY;
+            player.vy = 0;
+            player.grounded = true;
+            player.doubleJumpAvailable = true;
+            player.activeAirTrick = null;
+            player.spinAngle = 0;
+            onLedge = true;
+
+            // Grindable cyan coping on the 5 ft ledge & 20 ft crest deck
+            const nearLip =
+              player.x - obs.x < 28 || obs.x + obs.width - player.x < 28;
+            const wantsCopingGrind =
+              Boolean(obs.grindable) && (grindHeld || (nearLip && Math.abs(player.vx) > 150));
+            if (wantsCopingGrind) {
+              const wasGrinding = player.grinding;
+              player.grinding = true;
+              player.grindRailId = obs.id;
+              player.recentSpecificTrick = 'GRIND';
+              player.recentSpecificTimer = 0.5;
+              onRail = true;
+              if (!wasGrinding) {
+                registerTrick('GRIND', 'Coping Grind', 130);
+                addCallout(player.x, player.y - 52, 'COPING GRIND!', '#5EEAD4', 0.98);
+              }
+              if (
+                !wasGrinding ||
+                duelRoundRef.current?.requiredSequence[stats.duelSeqIndex] === 'GRIND'
+              ) {
+                advanceDuelSequence('GRIND');
+              }
+              stats.score += 105 * stats.comboMultiplier * dt;
+              player.trickFlowTimer = 0.65;
+              if (Math.random() < 0.55) {
+                spawnParticles(player.x - player.facing * 8, topY + 2, 2, '#5EEAD4', 'spark', 135);
+              }
+            }
+          } else if (
+            player.y > topY + 22 &&
+            player.y <= obs.y + 4 &&
+            player.x > obs.x - 12 &&
+            player.x < obs.x + obs.width + 12
+          ) {
+            // Solid vertical face on the 5 ft concrete ledge / crest deck
+            if (player.x < obs.x + obs.width * 0.5) {
+              player.x = obs.x - 12;
+              player.vx = Math.min(0, player.vx);
+            } else {
+              player.x = obs.x + obs.width + 12;
+              player.vx = Math.max(0, player.vx);
+            }
+          }
         } else if (obs.kind === 'ramp') {
           if (player.x >= obs.x && player.x <= obs.x + obs.width) {
             const t =
@@ -757,27 +863,33 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
                 ? (player.x - obs.x) / obs.width
                 : 1 - (player.x - obs.x) / obs.width;
             const surfaceY = obs.y - t * obs.height;
-            if (player.y >= surfaceY - 8 && prevY <= surfaceY + 26 && player.vy >= -120) {
+            if (player.y >= surfaceY - 10 && prevY <= surfaceY + 28 && player.vy >= -120) {
               player.y = surfaceY;
+              player.vy = 0;
               player.grounded = true;
+              player.doubleJumpAvailable = true;
               onRamp = true;
-              // Launch off the lip!
+
+              // Downhill gravity boost on steep 20 ft (18.5°) spillway drop-ins!
+              if (obs.height >= 150) {
+                const slopeDir = obs.direction === 'left' ? 1 : -1;
+                player.vx += slopeDir * 310 * dt;
+                const maxDropSpeed = maxSpeed * 1.24;
+                player.vx = Math.max(-maxDropSpeed, Math.min(maxDropSpeed, player.vx));
+              }
+
+              // Launch smoothly off the lip when riding fast up the ramp
               const movingUpRamp =
-                (obs.direction === 'right' && player.vx > 180 && t > 0.86) ||
-                (obs.direction === 'left' && player.vx < -180 && t > 0.86);
+                (obs.direction === 'right' && player.vx > 200 && t > 0.88) ||
+                (obs.direction === 'left' && player.vx < -200 && t > 0.88);
               if (movingUpRamp) {
-                player.vy = -Math.max(540, Math.abs(player.vx) * 1.12) * springsBonus;
+                player.vy = -Math.max(460, Math.abs(player.vx) * 0.96) * springsBonus;
                 player.grounded = false;
-                player.squashX = 0.8;
-                player.squashY = 1.24;
+                player.squashX = 0.82;
+                player.squashY = 1.22;
                 player.trickFlowTimer = 0.85;
                 soundFX.ollie();
-                addCallout(player.x, player.y - 58, 'BIG AIR!', '#F97316', 1.05);
-                if (mode === 'duel' && (player.x < 260 || player.x > 1340)) {
-                  // Bowl wall flip-around
-                  player.vx = -player.vx * 0.88;
-                  player.facing = player.vx >= 0 ? 1 : -1;
-                }
+                addCallout(player.x, player.y - 58, 'BIG AIR!', '#67E8F9', 1.05);
               }
             }
           }
@@ -823,7 +935,7 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
       }
 
       // Ground landing
-      if (!onRamp && !onRail && player.y >= GROUND_Y) {
+      if (!onRamp && !onRail && !onLedge && player.y >= GROUND_Y) {
         if (!player.grounded && player.vy > 180) {
           soundFX.land(player.vy > 520);
           player.squashX = 1.24;
@@ -850,7 +962,7 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
             }
           }
         }
-      } else if (!onRamp && !onRail && player.y < GROUND_Y) {
+      } else if (!onRamp && !onRail && !onLedge && player.y < GROUND_Y) {
         player.grounded = false;
         stats.duelGroundResetTimer = 0;
       }
@@ -915,11 +1027,11 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
           }
         }
 
-        // Dog navigates toward the active S.K.A.T.E. target letter (or shreds around after it's claimed)
+        // Dog navigates toward the active S.K.A.T.E. target letter (or shreds the 20 ft spillways after)
         const targetX =
           stats.duelRaceWinner === null
             ? activeDuelRound.targetX
-            : 800 + Math.sin(timeElapsed * 1.4) * 460;
+            : duelCenterX + Math.sin(timeElapsed * 1.15) * 860;
         const targetY =
           stats.duelRaceWinner === null ? activeDuelRound.targetY : GROUND_Y - 140;
 
@@ -980,13 +1092,16 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
         dog.y += dog.vy * dt;
 
         let dogOnRail = false;
+        let dogOnSurface = false;
         for (const obs of obstacles) {
           if (obs.kind === 'rail') {
             const withinX = dog.x >= obs.x - 8 && dog.x <= obs.x + obs.width + 8;
             const fallingOnto =
               dog.vy >= -30 && prevDogY <= obs.y + 12 && dog.y >= obs.y - 6;
-            // Dog hops off lower rail if letter is higher
-            const stayOnThisRail = targetY <= obs.y + 15 && targetY >= obs.y - 95;
+            // Dog hops up higher ladder rails cleanly rather than camping on lower rungs
+            const stayOnThisRail =
+              targetY <= obs.y + 15 &&
+              (targetY >= obs.y - 95 || dog.jumpCooldown > 0);
             if (
               withinX &&
               (fallingOnto || (dog.grinding && dog.grindRailId === obs.id)) &&
@@ -994,6 +1109,9 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
             ) {
               if (!dog.grinding) {
                 dog.score += 120;
+                if (targetY < obs.y - 60) {
+                  dog.jumpCooldown = Math.min(dog.jumpCooldown, 0.14);
+                }
               }
               dog.y = obs.y;
               dog.vy = 0;
@@ -1003,9 +1121,35 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
               dog.grindRailId = obs.id;
               dog.activeTrick = 'GRIND';
               dogOnRail = true;
+              dogOnSurface = true;
               dog.score += 95 * dt;
               if (Math.random() < 0.45) {
                 spawnParticles(dog.x, dog.y + 2, 1, '#F97316', 'spark', 120);
+              }
+            }
+          } else if (obs.kind === 'ledge') {
+            const topY = obs.y - obs.height;
+            const withinX = dog.x >= obs.x - 8 && dog.x <= obs.x + obs.width + 8;
+            if (withinX && dog.vy >= -30 && prevDogY <= topY + 22 && dog.y >= topY - 6) {
+              dog.y = topY;
+              dog.vy = 0;
+              dog.grounded = true;
+              dog.doubleJumpAvailable = true;
+              dogOnSurface = true;
+            }
+          } else if (obs.kind === 'ramp') {
+            if (dog.x >= obs.x && dog.x <= obs.x + obs.width) {
+              const t =
+                obs.direction === 'right'
+                  ? (dog.x - obs.x) / obs.width
+                  : 1 - (dog.x - obs.x) / obs.width;
+              const surfaceY = obs.y - t * obs.height;
+              if (dog.y >= surfaceY - 8 && prevDogY <= surfaceY + 24 && dog.vy >= -80) {
+                dog.y = surfaceY;
+                dog.vy = 0;
+                dog.grounded = true;
+                dog.doubleJumpAvailable = true;
+                dogOnSurface = true;
               }
             }
           } else if (obs.kind === 'tire_stack') {
@@ -1025,7 +1169,7 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
           dog.grinding = false;
           dog.grindRailId = '';
         }
-        if (!dogOnRail && dog.y >= GROUND_Y) {
+        if (!dogOnSurface && dog.y >= GROUND_Y) {
           dog.y = GROUND_Y;
           dog.vy = 0;
           dog.grounded = true;
@@ -1203,77 +1347,19 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
     };
 
     const drawWorld = () => {
-      // Clear & Sky Gradient
-      const skyGrad = ctx.createLinearGradient(0, 0, 0, VIRTUAL_H);
-      skyGrad.addColorStop(0, mode === 'course' ? levelConfig.skyTop : '#12161F');
-      skyGrad.addColorStop(0.55, mode === 'course' ? levelConfig.skyMid : '#2D2436');
-      skyGrad.addColorStop(1, mode === 'course' ? levelConfig.skyBottom : '#B45309');
-      ctx.fillStyle = skyGrad;
-      ctx.fillRect(0, 0, VIRTUAL_W, VIRTUAL_H);
-
-      // Sunset sun / moon glow
-      ctx.save();
-      ctx.fillStyle = 'rgba(251, 146, 60, 0.22)';
-      ctx.beginPath();
-      ctx.arc(VIRTUAL_W * 0.76, 145, 110, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(253, 186, 116, 0.35)';
-      ctx.beginPath();
-      ctx.arc(VIRTUAL_W * 0.76, 145, 62, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      // Parallax Junkyard Skyline & Scrap Piles
-      ctx.save();
-      const para1 = -(cameraX * 0.18) % 640;
-      ctx.fillStyle = 'rgba(15, 20, 28, 0.55)';
-      for (let rx = para1 - 640; rx < VIRTUAL_W + 640; rx += 640) {
-        // Distant factory stacks & crane silhouettes
-        ctx.fillRect(rx + 60, 210, 48, 220);
-        ctx.fillRect(rx + 122, 175, 22, 255);
-        ctx.fillRect(rx + 190, 240, 140, 190);
-        ctx.fillRect(rx + 360, 195, 95, 235);
-        // Crane arm
-        ctx.beginPath();
-        ctx.moveTo(rx + 490, 420);
-        ctx.lineTo(rx + 510, 130);
-        ctx.lineTo(rx + 630, 110);
-        ctx.lineTo(rx + 520, 148);
-        ctx.closePath();
-        ctx.fill();
+      if (mode === 'duel') {
+        drawSpillwaySkyAndParallax(ctx, VIRTUAL_W, VIRTUAL_H, GROUND_Y, cameraX, timeElapsed);
+      } else {
+        drawCourseSpillwayBackdrop(
+          ctx,
+          levelConfig.levelNumber,
+          VIRTUAL_W,
+          VIRTUAL_H,
+          GROUND_Y,
+          cameraX,
+          timeElapsed
+        );
       }
-      ctx.restore();
-
-      // Parallax Chain-link Fence & Tire Mountains
-      ctx.save();
-      const para2 = -(cameraX * 0.45) % 420;
-      ctx.fillStyle = '#181D25';
-      for (let fx = para2 - 420; fx < VIRTUAL_W + 420; fx += 420) {
-        // Scrap car silhouette
-        ctx.beginPath();
-        ctx.moveTo(fx + 20, GROUND_Y);
-        ctx.lineTo(fx + 45, GROUND_Y - 45);
-        ctx.lineTo(fx + 100, GROUND_Y - 70);
-        ctx.lineTo(fx + 190, GROUND_Y - 70);
-        ctx.lineTo(fx + 230, GROUND_Y - 38);
-        ctx.lineTo(fx + 270, GROUND_Y - 32);
-        ctx.lineTo(fx + 280, GROUND_Y);
-        ctx.closePath();
-        ctx.fill();
-
-        // Fence posts
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(fx + 320, GROUND_Y);
-        ctx.lineTo(fx + 320, GROUND_Y - 115);
-        ctx.moveTo(fx + 400, GROUND_Y);
-        ctx.lineTo(fx + 400, GROUND_Y - 115);
-        ctx.moveTo(fx + 305, GROUND_Y - 110);
-        ctx.lineTo(fx + 415, GROUND_Y - 110);
-        ctx.stroke();
-      }
-      ctx.restore();
 
       // Apply camera & screen shake
       ctx.save();
@@ -1281,73 +1367,136 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
       const sy = shakeTimer > 0 ? (Math.random() * 2 - 1) * shakeMag : 0;
       ctx.translate(-cameraX + sx, sy);
 
-      // Asphalt Ground & Concrete Curb
+      // Spillway Basin Concrete Apron (tiled for long courses, full cache for duel)
       const worldSpan = mode === 'course' ? levelConfig.length + 600 : duelArena.width + 200;
-      ctx.fillStyle = '#1F242D';
-      ctx.fillRect(-100, GROUND_Y, worldSpan, VIRTUAL_H - GROUND_Y + 40);
-      ctx.fillStyle = '#333C4A';
-      ctx.fillRect(-100, GROUND_Y, worldSpan, 8);
-
-      // Ground expansion joint lines
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.6)';
-      ctx.lineWidth = 2;
-      for (let gx = 0; gx < worldSpan; gx += 120) {
-        ctx.beginPath();
-        ctx.moveTo(gx, GROUND_Y + 8);
-        ctx.lineTo(gx - 18, VIRTUAL_H);
-        ctx.stroke();
+      if (mode === 'duel') {
+        drawSpillwayFloor(ctx, worldSpan, GROUND_Y, VIRTUAL_H);
+      } else {
+        drawCourseSpillwayFloor(
+          ctx,
+          levelConfig.levelNumber,
+          worldSpan,
+          cameraX,
+          VIRTUAL_W,
+          GROUND_Y,
+          VIRTUAL_H
+        );
       }
 
-      // Draw End-of-Level Junkyard Dog Shop & Overhead Billboard in Course Mode
+      // Draw End-of-Level Junkyard Dog Shop & Overhead Billboard in Course Mode (Spillway Steel Style)
       if (mode === 'course') {
         const shopX = levelConfig.length - 360;
-        // Billboard support beams
-        ctx.fillStyle = '#27272A';
+        // Brushed steel billboard I-beams + footing plates
+        ctx.fillStyle = '#243B53';
         ctx.fillRect(shopX + 25, GROUND_Y - 315, 14, 315);
         ctx.fillRect(shopX + 295, GROUND_Y - 315, 14, 315);
+        ctx.fillStyle = '#67E8F9';
+        ctx.fillRect(shopX + 19, GROUND_Y - 5, 26, 5);
+        ctx.fillRect(shopX + 289, GROUND_Y - 5, 26, 5);
 
-        // Overhead Billboard Frame
-        ctx.fillStyle = '#111827';
-        ctx.strokeStyle = '#F97316';
-        ctx.lineWidth = 5;
+        // Overhead Steel Billboard Frame (zero shadowBlur glow halo)
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.24)';
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.roundRect(shopX + 10, GROUND_Y - 325, 316, 130, 8);
+        ctx.stroke();
+
+        ctx.fillStyle = '#071525';
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 3.5;
         ctx.beginPath();
         ctx.roundRect(shopX + 10, GROUND_Y - 325, 316, 130, 8);
         ctx.fill();
         ctx.stroke();
 
-        // Render live player billboard graffiti pieces on the in-world billboard!
+        // Corner blueprint registration ticks on billboard frame
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(shopX + 18, GROUND_Y - 317);
+        ctx.lineTo(shopX + 30, GROUND_Y - 317);
+        ctx.moveTo(shopX + 18, GROUND_Y - 317);
+        ctx.lineTo(shopX + 18, GROUND_Y - 305);
+        ctx.moveTo(shopX + 318, GROUND_Y - 317);
+        ctx.lineTo(shopX + 306, GROUND_Y - 317);
+        ctx.moveTo(shopX + 318, GROUND_Y - 317);
+        ctx.lineTo(shopX + 318, GROUND_Y - 305);
+        ctx.stroke();
+
+        // Render live player billboard wall surface, freehand strokes, and graffiti stencils!
         ctx.save();
         ctx.beginPath();
         ctx.rect(shopX + 16, GROUND_Y - 319, 304, 118);
         ctx.clip();
-        if (billboardRef.current.length === 0) {
-          ctx.fillStyle = 'rgba(245, 239, 230, 0.32)';
+        ctx.translate(shopX + 16, GROUND_Y - 319);
+        const curSurface = billboardSurfaceRef.current || 'panel';
+        const curStrokes = billboardStrokesRef.current || [];
+        const hasArt = billboardRef.current.length > 0 || curStrokes.length > 0;
+
+        if (curSurface !== 'panel' || hasArt) {
+          drawBillboardSurface(ctx, 304, 118, { surface: curSurface });
+        }
+
+        if (!hasArt) {
+          ctx.fillStyle =
+            curSurface === 'panel' ? 'rgba(186, 230, 253, 0.36)' : 'rgba(245, 239, 230, 0.65)';
           ctx.font = '700 18px "Bricolage Grotesque", sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText('JUNKYARD BILLBOARD', shopX + 168, GROUND_Y - 264);
+          ctx.fillText('JUNKYARD BILLBOARD', 152, 55);
           ctx.font = '500 13px "DM Sans", sans-serif';
-          ctx.fillText('Turn in letters to paint here!', shopX + 168, GROUND_Y - 240);
+          ctx.fillText('Turn in letters to paint here!', 152, 79);
         } else {
+          // Under-layer freehand strokes
+          for (const st of curStrokes) {
+            if (st.under) {
+              drawFreehandStroke(ctx, st, 304, 118);
+            }
+          }
+          // Stencil / Graffiti letter pieces
           for (const piece of billboardRef.current) {
             drawGraffitiGlyph(
               ctx,
               piece.char,
               piece.style,
               piece.color,
-              shopX + 16 + piece.x * 304,
-              GROUND_Y - 319 + piece.y * 118,
+              piece.x * 304,
+              piece.y * 118,
               28 * piece.scale,
-              piece.rotation
+              piece.rotation,
+              {
+                shadedOutline: piece.shadedOutline,
+                shadeColor: piece.shadeColor,
+                overlap: piece.overlap,
+              }
             );
+          }
+          // Over-layer freehand strokes
+          for (const st of curStrokes) {
+            if (!st.under) {
+              drawFreehandStroke(ctx, st, 304, 118);
+            }
           }
         }
         ctx.restore();
 
-        // Shop Shack below Billboard
-        ctx.fillStyle = '#2A221D';
+        // Concrete & steel Shop Shack below Billboard
+        ctx.fillStyle = '#13273A';
         ctx.fillRect(shopX + 42, GROUND_Y - 140, 250, 140);
-        // Corrugated Awning
-        ctx.fillStyle = '#EA580C';
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.38)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(shopX + 42, GROUND_Y - 140, 250, 140);
+        // Subtle architectural seam
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.14)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(shopX + 92, GROUND_Y - 140);
+        ctx.lineTo(shopX + 92, GROUND_Y);
+        ctx.moveTo(shopX + 242, GROUND_Y - 140);
+        ctx.lineTo(shopX + 242, GROUND_Y);
+        ctx.stroke();
+
+        // Illuminated Spillway Awning
+        ctx.fillStyle = '#0D9488';
         ctx.beginPath();
         ctx.moveTo(shopX + 28, GROUND_Y - 140);
         ctx.lineTo(shopX + 306, GROUND_Y - 140);
@@ -1355,12 +1504,23 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
         ctx.lineTo(shopX + 42, GROUND_Y - 115);
         ctx.closePath();
         ctx.fill();
+        ctx.fillStyle = '#67E8F9';
+        ctx.fillRect(shopX + 28, GROUND_Y - 140, 278, 3);
 
-        // Shop Counter Sign
-        ctx.fillStyle = '#F5EFE6';
-        ctx.font = '800 16px "Bricolage Grotesque", sans-serif';
+        // Shop Counter Sign Plaque
+        ctx.fillStyle = 'rgba(6, 18, 32, 0.9)';
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(shopX + 77, GROUND_Y - 166, 180, 22, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#BAE6FD';
+        ctx.font = '800 13px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
-        ctx.fillText("DOG'S SCRAP SHOP", shopX + 167, GROUND_Y - 150);
+        ctx.textBaseline = 'middle';
+        ctx.fillText("DOG'S SCRAP SHOP", shopX + 167, GROUND_Y - 155);
 
         // Stylized Junkyard Dog waiting by the counter
         const dogX = shopX + 167;
@@ -1392,112 +1552,24 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
         ctx.fillRect(dogX + 22, dogY - 34, 10, 20);
       }
 
-      // Draw Obstacles
+      // Draw Obstacles (unified Showdown blueprint spillway aesthetic across all modes)
       for (const obs of obstacles) {
         if (obs.x + obs.width < cameraX - 100 || obs.x > cameraX + VIRTUAL_W + 100) {
           continue;
         }
         if (obs.kind === 'ramp') {
-          ctx.save();
-          ctx.beginPath();
-          if (obs.direction === 'right') {
-            ctx.moveTo(obs.x, obs.y);
-            ctx.lineTo(obs.x + obs.width, obs.y - obs.height);
-            ctx.lineTo(obs.x + obs.width, obs.y);
-          } else {
-            ctx.moveTo(obs.x, obs.y - obs.height);
-            ctx.lineTo(obs.x + obs.width, obs.y);
-            ctx.lineTo(obs.x, obs.y);
-          }
-          ctx.closePath();
-          ctx.fillStyle = '#9A3412';
-          ctx.fill();
-          ctx.strokeStyle = '#090B0E';
-          ctx.lineWidth = 3;
-          ctx.stroke();
-
-          // Rusted sheet-metal coping edge
-          ctx.strokeStyle = '#FDBA74';
-          ctx.lineWidth = 4;
-          ctx.beginPath();
-          if (obs.direction === 'right') {
-            ctx.moveTo(obs.x, obs.y);
-            ctx.lineTo(obs.x + obs.width, obs.y - obs.height);
-          } else {
-            ctx.moveTo(obs.x, obs.y - obs.height);
-            ctx.lineTo(obs.x + obs.width, obs.y);
-          }
-          ctx.stroke();
-          ctx.restore();
+          drawSpillwayRamp(ctx, obs);
         } else if (obs.kind === 'rail') {
           const tier =
             obs.heightTier ||
             (obs.y < GROUND_Y - 170 ? 'high' : obs.y < GROUND_Y - 105 ? 'mid' : 'low');
-
-          // Multi-height support stanchions + truss bracing for high rails
-          ctx.fillStyle = tier === 'high' ? '#64748B' : '#475569';
-          ctx.fillRect(obs.x + 18, obs.y + 8, 8, GROUND_Y - obs.y - 8);
-          ctx.fillRect(obs.x + obs.width - 26, obs.y + 8, 8, GROUND_Y - obs.y - 8);
-
-          if (tier === 'high' || tier === 'mid') {
-            ctx.strokeStyle = 'rgba(100, 116, 139, 0.45)';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(obs.x + 22, obs.y + 20);
-            ctx.lineTo(obs.x + obs.width - 22, GROUND_Y - 10);
-            ctx.moveTo(obs.x + obs.width - 22, obs.y + 20);
-            ctx.lineTo(obs.x + 22, GROUND_Y - 10);
-            ctx.stroke();
-          }
-
-          // Grind bar colored by height tier
-          ctx.fillStyle =
-            tier === 'high'
-              ? '#FACC15'
-              : tier === 'mid'
-              ? '#38BDF8'
-              : '#F97316';
-          ctx.strokeStyle = '#090B0E';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.roundRect(obs.x, obs.y, obs.width, obs.height, 5);
-          ctx.fill();
-          ctx.stroke();
-
-          // Top shine
-          ctx.fillStyle = 'rgba(255,255,255,0.55)';
-          ctx.fillRect(obs.x + 6, obs.y + 2, obs.width - 12, 3);
+          drawSpillwayRail(ctx, obs, GROUND_Y, tier);
         } else if (obs.kind === 'tire_stack') {
-          const stackCount = 3;
-          const tireH = obs.height / stackCount;
-          for (let i = 0; i < stackCount; i++) {
-            const ty = obs.y - (i + 1) * tireH;
-            ctx.fillStyle = i % 2 === 0 ? '#18181B' : '#27272A';
-            ctx.strokeStyle = '#090B0E';
-            ctx.lineWidth = 2.5;
-            ctx.beginPath();
-            ctx.roundRect(obs.x + i * 3, ty, obs.width - i * 6, tireH, 8);
-            ctx.fill();
-            ctx.stroke();
-            // Tread stripe
-            ctx.fillStyle = '#F97316';
-            ctx.fillRect(obs.x + 12 + i * 3, ty + 5, obs.width - 24 - i * 6, 3);
-          }
+          drawSpillwayTireStack(ctx, obs);
+        } else if (obs.kind === 'ledge') {
+          drawSpillwayLedge(ctx, obs);
         } else if (obs.kind === 'scrap_hazard') {
-          // Jagged scrap metal & oil slick
-          ctx.fillStyle = '#0F172A';
-          ctx.beginPath();
-          ctx.ellipse(obs.x + obs.width / 2, obs.y + 2, obs.width * 0.5, 9, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#EF4444';
-          for (let sxPos = obs.x + 8; sxPos < obs.x + obs.width - 10; sxPos += 18) {
-            ctx.beginPath();
-            ctx.moveTo(sxPos, obs.y);
-            ctx.lineTo(sxPos + 7, obs.y - 16);
-            ctx.lineTo(sxPos + 15, obs.y);
-            ctx.closePath();
-            ctx.fill();
-          }
+          drawSpillwayHazard(ctx, obs);
         }
       }
 
@@ -1611,9 +1683,9 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
               ? '#84CC16'
               : '#14B8A6';
 
-          // Vertical height beacon line
+          // Vertical height coordinate beacon line
           ctx.save();
-          ctx.strokeStyle = 'rgba(250, 204, 21, 0.25)';
+          ctx.strokeStyle = 'rgba(103, 232, 249, 0.36)';
           ctx.setLineDash([6, 6]);
           ctx.lineWidth = 2;
           ctx.beginPath();
@@ -1622,10 +1694,28 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
           ctx.stroke();
           ctx.setLineDash([]);
 
-          ctx.translate(tx, ty);
-          ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
+          // Ground coordinate target ring
+          ctx.strokeStyle = 'rgba(103, 232, 249, 0.48)';
+          ctx.lineWidth = 1.5;
           ctx.beginPath();
-          ctx.arc(0, 0, 38 + Math.sin(timeElapsed * 6) * 4, 0, Math.PI * 2);
+          ctx.ellipse(tx, GROUND_Y + 2, 24, 6, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.translate(tx, ty);
+
+          // Outer blueprint crosshair ticks
+          ctx.strokeStyle = 'rgba(103, 232, 249, 0.55)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(-48, 0);
+          ctx.lineTo(-34, 0);
+          ctx.moveTo(34, 0);
+          ctx.lineTo(48, 0);
+          ctx.stroke();
+
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+          ctx.beginPath();
+          ctx.arc(0, 0, 39 + Math.sin(timeElapsed * 6) * 4, 0, Math.PI * 2);
           ctx.fill();
 
           ctx.strokeStyle = reqColor;
@@ -1634,7 +1724,7 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
           ctx.arc(0, 0, 29, 0, Math.PI * 2);
           ctx.stroke();
 
-          ctx.fillStyle = '#090B0E';
+          ctx.fillStyle = '#061220';
           ctx.beginPath();
           ctx.arc(0, 0, 25, 0, Math.PI * 2);
           ctx.fill();
@@ -1652,6 +1742,10 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
           ctx.fillStyle = reqColor;
           ctx.font = '800 11px "JetBrains Mono", monospace';
           ctx.fillText(seqText, 0, -40);
+
+          ctx.fillStyle = 'rgba(186, 230, 253, 0.9)';
+          ctx.font = '700 9px "JetBrains Mono", monospace';
+          ctx.fillText('CENTER TOP', 0, 42);
           ctx.restore();
         }
 
@@ -1888,15 +1982,17 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
 
       ctx.restore(); // end player
 
-      // Particles
-      for (const p of particles) {
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+      // Particles (no per-particle save/restore for smooth 60fps)
+      if (particles.length > 0) {
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
       }
 
       // Floating Callouts
@@ -1914,6 +2010,39 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
       }
 
       ctx.restore(); // end camera
+
+      // Offscreen directional arrow toward CENTER TOP target letter in the larger 2800px spillway arena
+      if (mode === 'duel' && activeDuelRound && stats.duelRaceWinner === null) {
+        const screenTx = activeDuelRound.targetX - cameraX;
+        if (screenTx < 40 || screenTx > VIRTUAL_W - 40) {
+          const isLeft = screenTx < 40;
+          const ax = isLeft ? 64 : VIRTUAL_W - 64;
+          const ay = Math.max(96, Math.min(VIRTUAL_H - 96, activeDuelRound.targetY + 12));
+          ctx.save();
+          ctx.translate(ax, ay);
+          ctx.fillStyle = 'rgba(6, 18, 32, 0.9)';
+          ctx.strokeStyle = '#67E8F9';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(-42, -19, 84, 38, 8);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#FACC15';
+          ctx.font = '800 13px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(
+            isLeft ? `◀ '${activeDuelRound.targetLetter}'` : `'${activeDuelRound.targetLetter}' ▶`,
+            0,
+            -4
+          );
+          ctx.fillStyle = '#BAE6FD';
+          ctx.font = '700 8px "JetBrains Mono", monospace';
+          ctx.fillText('CENTER TOP', 0, 10);
+          ctx.restore();
+        }
+      }
     };
 
     const tick = (now: number) => {
@@ -1948,3 +2077,5 @@ export const SkateCanvas: React.FC<SkateCanvasProps> = ({
     />
   );
 };
+
+export const SkateCanvas = React.memo(SkateCanvasInner);

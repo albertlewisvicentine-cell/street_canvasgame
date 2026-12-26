@@ -6,8 +6,8 @@ import { DuelDifficulty, SequenceStep, SkateDuelRound } from '../game/types';
 import { LiveHudSnapshot } from './SkateCanvas';
 
 const SKATE_LETTERS = ['S', 'K', 'A', 'T', 'E'];
-// 'S' = 20 cans, 'K' = 30 cans, then +15 cans afterward ('A' = 45, 'T' = 60) till 'E' at 100 cans
-const SKATE_CHALLENGE_COSTS = [20, 30, 45, 60, 100] as const;
+// Flat challenge fee: 5 cans per letter ('S', 'K', 'A', 'T', 'E')
+const SKATE_CHALLENGE_COSTS = [5, 5, 5, 5, 5] as const;
 
 function getChallengeCost(roundIndex: number): number {
   return SKATE_CHALLENGE_COSTS[Math.max(0, Math.min(roundIndex, SKATE_CHALLENGE_COSTS.length - 1))];
@@ -30,7 +30,7 @@ const DIFFICULTY_META: Record<
   hard: {
     label: 'Hard',
     minRequired: 5,
-    summary: '5/5 to win + Wild Style',
+    summary: '5/5 to win +6 Cans',
   },
 };
 
@@ -112,12 +112,12 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
   const dogCollectedCount = letterOwners.filter((o) => o === 'dog').length;
 
   const currentRoundCost = getChallengeCost(roundIdx);
-  const entryCost = getChallengeCost(0); // 20 cans for 'S'
+  const entryCost = getChallengeCost(0); // 5 cans for 'S'
   const isLastRound = roundIdx >= rounds.length - 1;
   const nextRound = !isLastRound ? rounds[roundIdx + 1] : null;
   const nextRoundCost = nextRound ? getChallengeCost(roundIdx + 1) : 0;
 
-  const canAffordEntry = sprayCans >= entryCost;
+  const canAffordSelected = sprayCans >= currentRoundCost;
   const canAffordRetry = sprayCans >= currentRoundCost;
   const canAffordAdvance = isLastRound || sprayCans >= nextRoundCost;
 
@@ -227,14 +227,27 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
     onSetRoundActive,
   ]);
 
+  const selectLetterChallenge = (idx: number) => {
+    const safeIdx = Math.max(0, Math.min(idx, rounds.length - 1));
+    soundFX.unlock();
+    soundFX.ollie();
+    setRoundIdx(safeIdx);
+    setTimeLeft(rounds[safeIdx].duration);
+  };
+
   const startRound = () => {
-    if (sprayCans < entryCost) {
+    if (sprayCans < currentRoundCost) {
       soundFX.lockedClank();
       return;
     }
     recordedRoundRef.current = -1;
-    onSpendChallengeCans(entryCost);
-    setSessionCansSpent((c) => c + entryCost);
+    onSpendChallengeCans(currentRoundCost);
+    setSessionCansSpent((c) => c + currentRoundCost);
+    setLetterOwners((prev) => {
+      const next = [...prev];
+      next[roundIdx] = 'pending';
+      return next;
+    });
     soundFX.unlock();
     soundFX.ollie();
     onTriggerRoundReset();
@@ -305,6 +318,11 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
     setPhase('SKATING');
   };
 
+  const openLetterPickerFromResult = () => {
+    onSetRoundActive(false);
+    setPhase('READY');
+  };
+
   const restartMatch = () => {
     recordedRoundRef.current = -1;
     setRoundIdx(0);
@@ -319,24 +337,25 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
   };
 
   const startWithDifficulty = (selectedDiff: DuelDifficulty) => {
-    if (sprayCans < entryCost) {
+    if (sprayCans < currentRoundCost) {
       soundFX.lockedClank();
       return;
     }
     recordedRoundRef.current = -1;
-    onSpendChallengeCans(entryCost);
+    onSpendChallengeCans(currentRoundCost);
     setDifficulty(selectedDiff);
-    setRoundIdx(0);
-    setLetterOwners(['pending', 'pending', 'pending', 'pending', 'pending']);
-    setRoundPlayerScores([0, 0, 0, 0, 0]);
-    setRoundDogScores([0, 0, 0, 0, 0]);
-    setSessionCansSpent(entryCost);
+    setLetterOwners((prev) => {
+      const next = [...prev];
+      next[roundIdx] = 'pending';
+      return next;
+    });
+    setSessionCansSpent((c) => c + currentRoundCost);
     const diffRounds = buildSkateDuelRounds(levelNumber, selectedDiff);
-    onRoundChange(diffRounds[0]);
+    onRoundChange(diffRounds[roundIdx]);
     soundFX.unlock();
     soundFX.ollie();
     onTriggerRoundReset();
-    setTimeLeft(diffRounds[0].duration);
+    setTimeLeft(diffRounds[roundIdx].duration);
     onSetRoundActive(true);
     setPhase('SKATING');
   };
@@ -347,7 +366,7 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
       if (e.code === 'Enter' || e.code === 'Space') {
         e.preventDefault();
         if (phase === 'READY') {
-          if (canAffordEntry) startRound();
+          if (canAffordSelected) startRound();
         } else if (canAffordAdvance) {
           advanceRound();
         }
@@ -419,7 +438,7 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
         <div className="flex items-center gap-4 text-sm">
           <div>
             <div className="text-[11px] text-[#94A3B8]">
-              Round {currentRound.roundNumber}/5 · {currentRound.heightLabel} ·{' '}
+              Letter {currentRound.roundNumber}/5 · {currentRound.heightLabel} ·{' '}
               <span className="text-[#F97316] font-semibold">Fee: {currentRoundCost} Cans</span>
             </div>
             <div className="font-mono-num font-bold text-[#FACC15]">
@@ -486,7 +505,7 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
         </div>
       )}
 
-      {/* Center Modal: Difficulty & Showdown Rules / Round Result / Final Check */}
+      {/* Center Modal: Letter Selector & Showdown Rules / Round Result / Final Check */}
       {phase !== 'SKATING' && (
         <div className="pointer-events-auto m-auto my-2 max-w-xl w-full max-h-[calc(100vh-110px)] overflow-y-auto bg-[#15181E] border border-[#2C3340] rounded-xl p-4 sm:p-5 shadow-2xl space-y-3">
           {phase === 'READY' && (
@@ -501,7 +520,7 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
                       Skateboarding Dog S.K.A.T.E. Showdown
                     </h3>
                     <div className="text-xs text-[#94A3B8]">
-                      Challenge fees: S (20) · K (30) · A (45) · T (60) · E (100) Cans
+                      20 ft Drops (18.5°) · 5 ft Ledges · All letters at Center Top (H9)
                     </div>
                   </div>
                 </div>
@@ -511,14 +530,57 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
                 </div>
               </div>
 
-              {/* Quick-Start Difficulty Starter Buttons */}
+              {/* Selectable S.K.A.T.E. Letter Picker */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-[#94A3B8]">
-                    Select Mode &amp; Pay Entry ({entryCost} Cans for &apos;S&apos;)
+                    Select Letter (All at Center Top · Unique Trick Combo)
                   </span>
+                  <span className="text-[11px] font-mono-num text-[#F97316] font-bold">
+                    &apos;{currentRound.targetLetter}&apos; Fee: {currentRoundCost} Cans
+                  </span>
+                </div>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {rounds.map((r, idx) => {
+                    const selected = roundIdx === idx;
+                    const cost = getChallengeCost(idx);
+                    const affordable = sprayCans >= cost;
+                    const wonInSession = letterOwners[idx] === 'kitten';
+                    return (
+                      <button
+                        key={r.targetLetter}
+                        type="button"
+                        onClick={() => selectLetterChallenge(idx)}
+                        className={`py-2 px-1.5 rounded-lg border text-center transition-colors cursor-pointer ${
+                          selected
+                            ? 'bg-[#F97316]/20 border-[#F97316] text-[#F5EFE6]'
+                            : wonInSession
+                            ? 'bg-[#84CC16]/10 border-[#84CC16]/50 text-[#84CC16] hover:border-[#84CC16]'
+                            : 'bg-[#101318] border-[#2C3340] text-[#CBD5E1] hover:border-[#475569]'
+                        }`}
+                      >
+                        <div className="font-display font-extrabold text-base leading-none">
+                          {r.targetLetter}
+                        </div>
+                        <div
+                          className={`font-mono-num text-[10px] mt-1 font-bold ${
+                            affordable ? 'text-[#FACC15]' : 'text-[#EF4444]'
+                          }`}
+                        >
+                          {cost}c
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Quick-Start Difficulty Starter Buttons */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-[#94A3B8]">Showdown Difficulty</span>
                   <span className="text-[11px] text-[#FACC15] font-mono-num">
-                    Active: {DIFFICULTY_META[difficulty].label} ({minRequired}/5 min)
+                    {DIFFICULTY_META[difficulty].label} ({minRequired}/5 min)
                   </span>
                 </div>
                 <div className="grid grid-cols-3 gap-2">
@@ -546,10 +608,11 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
                 </div>
               </div>
 
-              {!canAffordEntry && (
+              {!canAffordSelected && (
                 <div className="bg-[#EF4444]/10 border border-[#EF4444]/40 rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-xs">
                   <span className="text-[#FCA5A5] font-medium">
-                    Need {entryCost} Spray Cans to challenge Dog for &apos;S&apos; (you have {sprayCans}).
+                    Need {currentRoundCost} Spray Cans to challenge Dog for &apos;
+                    {currentRound.targetLetter}&apos; (you have {sprayCans}).
                   </span>
                   <button
                     type="button"
@@ -565,43 +628,43 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  disabled={!canAffordEntry}
+                  disabled={!canAffordSelected}
                   onClick={startRound}
                   className="flex-1 min-w-[200px] flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] disabled:bg-[#232934] disabled:text-[#64748B] text-[#111317] font-bold text-sm transition-colors cursor-pointer"
                 >
-                  {canAffordEntry ? (
+                  {canAffordSelected ? (
                     <Play className="w-4 h-4 fill-current" />
                   ) : (
                     <Lock className="w-4 h-4" />
                   )}
                   <span>
-                    {canAffordEntry
-                      ? `Challenge 'S' (${entryCost} Cans · ${DIFFICULTY_META[difficulty].label})`
-                      : `Need ${entryCost} Cans for 'S'`}
+                    {canAffordSelected
+                      ? `Challenge '${currentRound.targetLetter}' (${currentRoundCost} Cans · ${DIFFICULTY_META[difficulty].label})`
+                      : `Need ${currentRoundCost} Cans for '${currentRound.targetLetter}'`}
                   </span>
                 </button>
                 <button
                   type="button"
-                  disabled={!canAffordEntry}
+                  disabled={!canAffordSelected}
                   onClick={() => startWithDifficulty('easy')}
                   className="px-3 py-2.5 rounded-lg bg-[#232934] hover:bg-[#2F3746] disabled:opacity-45 text-[#84CC16] text-xs font-bold cursor-pointer"
                 >
-                  Quick Easy ({entryCost}c)
+                  Quick Easy ({currentRoundCost}c)
                 </button>
                 <button
                   type="button"
-                  disabled={!canAffordEntry}
+                  disabled={!canAffordSelected}
                   onClick={() => startWithDifficulty('hard')}
                   className="px-3 py-2.5 rounded-lg bg-[#232934] hover:bg-[#2F3746] disabled:opacity-45 text-[#FACC15] text-xs font-bold cursor-pointer"
                 >
-                  Quick Hard ({entryCost}c)
+                  Quick Hard ({currentRoundCost}c)
                 </button>
               </div>
 
-              {/* All 5 Ascending Bowl Rounds + Challenge Fees + Recorded Tracker */}
+              {/* All 5 Letters at Center Top — differing by trick combination */}
               <div className="bg-[#101318] border border-[#2C3340] rounded-lg p-2.5 space-y-1 text-[11px]">
                 <div className="flex items-center justify-between px-2 pb-1 border-b border-[#232934] text-[#94A3B8]">
-                  <span>Challenge Tracker &amp; Entry Fees</span>
+                  <span>Center Top (H9 Rail) · Trick Combo to Collect</span>
                   <span className="font-mono-num font-bold text-[#84CC16]">
                     {recordedChallengeLetters.length}/5 Recorded
                   </span>
@@ -609,13 +672,16 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
                 {rounds.map((r, idx) => {
                   const recorded = recordedChallengeLetters.includes(r.targetLetter);
                   const roundCost = getChallengeCost(idx);
+                  const active = idx === roundIdx;
                   return (
-                    <div
+                    <button
                       key={r.roundNumber}
-                      className={`flex items-center justify-between gap-2 px-2 py-0.5 rounded ${
-                        r.roundNumber === currentRound.roundNumber
-                          ? 'bg-[#1B212B] text-[#F5EFE6]'
-                          : 'text-[#94A3B8]'
+                      type="button"
+                      onClick={() => selectLetterChallenge(idx)}
+                      className={`w-full flex items-center justify-between gap-2 px-2 py-1 rounded text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#1F2733] ring-1 ring-[#F97316]/60 text-[#F5EFE6]'
+                          : 'hover:bg-[#161B23] text-[#94A3B8]'
                       }`}
                     >
                       <span className="inline-flex items-center gap-1.5 font-mono-num font-bold text-[#FACC15]">
@@ -628,7 +694,10 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
                         >
                           {recorded ? '✓' : r.roundNumber}
                         </span>
-                        &apos;{r.targetLetter}&apos; ({r.heightLabel})
+                        &apos;{r.targetLetter}&apos;
+                        <span className="text-[10px] font-normal text-[#64748B]">
+                          Center Top
+                        </span>
                       </span>
                       <span className="flex items-center gap-2 font-mono-num">
                         <span className="text-[#14B8A6] font-semibold">
@@ -636,7 +705,7 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
                         </span>
                         <span className="text-[#F97316] font-bold">{roundCost} Cans</span>
                       </span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -690,16 +759,19 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
               {nextRound ? (
                 <div className="bg-[#101318] border border-[#2C3340] rounded-lg p-3 text-xs space-y-1">
                   <div className="text-[#94A3B8]">
-                    Next Challenge: Round {nextRound.roundNumber}/5 ·{' '}
+                    Next Challenge: Letter {nextRound.roundNumber}/5 ·{' '}
                     <span className="text-[#FACC15] font-bold">
-                      Letter &apos;{nextRound.targetLetter}&apos;
+                      &apos;{nextRound.targetLetter}&apos;
                     </span>{' '}
                     ({nextRound.heightLabel})
                   </div>
                   <div className="font-mono-num font-bold text-[#14B8A6]">
                     Required: {formatSequence(nextRound.requiredSequence)} ·{' '}
                     <span className="text-[#F97316]">
-                      Entry Fee: {nextRoundCost} Cans (+{nextRoundCost - currentRoundCost} Cans)
+                      Entry Fee: {nextRoundCost} Cans
+                      {nextRoundCost > currentRoundCost
+                        ? ` (+${nextRoundCost - currentRoundCost} Cans)`
+                        : ''}
                     </span>
                   </div>
                 </div>
@@ -714,21 +786,21 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
                   </div>
                   <div className="font-mono-num font-semibold text-[#84CC16]">
                     {kittenCollectedCount === 5
-                      ? 'All 5/5 collected — Finish to unlock Wild Style +6 Bonus Cans!'
+                      ? 'All 5/5 collected — Finish for +6 Bonus Cans! Wild Style ready for 50 Cans in Shop.'
                       : kittenCollectedCount >= minRequired
-                      ? 'Showdown won! Finish for +3 Bonus Cans, or Retry E (100 Cans) for 5/5.'
-                      : `Retry 'E' (100 Cans) or finish this Showdown.`}
+                      ? 'Showdown won! Finish for +3 Bonus Cans, or Retry E (5 Cans) for 5/5.'
+                      : `Retry 'E' (5 Cans), pick another letter, or finish this Showdown.`}
                   </div>
                 </div>
               )}
 
-              {/* Dual Action Controls: Retry Current Letter OR Advance to Next Letter */}
+              {/* Action Controls: Retry Current Letter OR Advance / Pick Another Letter */}
               <div className="flex flex-wrap gap-2.5 pt-1">
                 <button
                   type="button"
                   disabled={!canAffordRetry}
                   onClick={retryRound}
-                  className="flex-1 min-w-[165px] flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-[#232934] hover:bg-[#2F3746] disabled:opacity-45 border border-[#334155] text-[#F5EFE6] font-bold text-sm transition-colors cursor-pointer"
+                  className="flex-1 min-w-[155px] flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-[#232934] hover:bg-[#2F3746] disabled:opacity-45 border border-[#334155] text-[#F5EFE6] font-bold text-sm transition-colors cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4 text-[#FACC15]" />
                   <span>
@@ -740,7 +812,7 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
                   type="button"
                   disabled={!canAffordAdvance}
                   onClick={advanceRound}
-                  className="flex-[1.35] min-w-[195px] flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#14B8A6] hover:bg-[#0D9488] disabled:bg-[#232934] disabled:text-[#64748B] text-[#091214] font-bold text-sm transition-colors cursor-pointer"
+                  className="flex-[1.35] min-w-[190px] flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#14B8A6] hover:bg-[#0D9488] disabled:bg-[#232934] disabled:text-[#64748B] text-[#091214] font-bold text-sm transition-colors cursor-pointer"
                 >
                   <span>
                     {nextRound
@@ -753,15 +825,24 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
                 </button>
               </div>
 
-              {(!canAffordRetry || !canAffordAdvance) && (
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={finishMatch}
-                  className="w-full py-2 rounded-lg bg-[#1F242D] hover:bg-[#2A313D] border border-[#334155] text-xs font-semibold text-[#FACC15] cursor-pointer"
+                  onClick={openLetterPickerFromResult}
+                  className="flex-1 py-2 rounded-lg bg-[#1B2029] hover:bg-[#252C38] border border-[#2C3340] text-xs font-semibold text-[#CBD5E1] cursor-pointer"
                 >
-                  Short on Cans? End Showdown &amp; Return to Park / Shop
+                  Select Another S.K.A.T.E. Letter
                 </button>
-              )}
+                {(!canAffordRetry || !canAffordAdvance) && (
+                  <button
+                    type="button"
+                    onClick={finishMatch}
+                    className="flex-1 py-2 rounded-lg bg-[#1F242D] hover:bg-[#2A313D] border border-[#334155] text-xs font-semibold text-[#FACC15] cursor-pointer"
+                  >
+                    End Showdown &amp; Earn Cans
+                  </button>
+                )}
+              </div>
 
               <div className="text-[11px] text-[#64748B] font-mono-num">
                 R Retry &apos;{currentRound.targetLetter}&apos; ({currentRoundCost}c) · Enter/Space{' '}
@@ -790,7 +871,7 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
                     </div>
                     <h3 className="font-display text-2xl font-bold text-[#F5EFE6]">
                       {unlockedWild
-                        ? '5/5 Sweep — Wild Style Unlocked!'
+                        ? '5/5 S.K.A.T.E. Sweep!'
                         : wonMatch
                         ? `${DIFFICULTY_META[difficulty].label} Showdown Won!`
                         : `Showdown Short (${kittenCollectedCount}/${minRequired} Needed)`}
@@ -822,10 +903,12 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
                       </span>{' '}
                       on challenges).
                       {unlockedWild
-                        ? ' All 5 out of 5 unlocked Lowercase Wild Style +6 Bonus Cans!'
+                        ? ' All 5 out of 5 earned +6 Bonus Cans! Lowercase Wild Style can be unlocked for 50 Cans in the Shop.'
                         : wonMatch
-                        ? ` Beat the Dog on ${DIFFICULTY_META[difficulty].label} Mode (+3 Bonus Cans)! Collect 5/5 for Lowercase Wild Style.`
-                        : ` Collect at least ${minRequired}/5 to win ${DIFFICULTY_META[difficulty].label} Mode, or 5/5 for Lowercase Wild Style.`}
+                        ? ` Beat the Dog on ${DIFFICULTY_META[difficulty].label} Mode (+3 Bonus Cans)! Lowercase Wild Style unlocks in the Shop for 50 Cans with 1+ S.K.A.T.E. letter.`
+                        : kittenCollectedCount >= 1
+                        ? ` Collect at least ${minRequired}/5 to win ${DIFFICULTY_META[difficulty].label} Mode. You earned a letter — Wild Style is ready to buy for 50 Cans in the Shop!`
+                        : ` Collect at least ${minRequired}/5 to win ${DIFFICULTY_META[difficulty].label} Mode, or win 1+ letter to unlock Wild Style (50 Cans).`}
                     </p>
 
                     <div className="flex gap-2.5">
@@ -835,7 +918,7 @@ export const SkateDuelOverlay: React.FC<SkateDuelOverlayProps> = ({
                         className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#232934] hover:bg-[#2F3746] text-[#F5EFE6] text-xs font-semibold cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Rematch ({entryCost}c)</span>
+                        <span>Pick Letter ({entryCost}c)</span>
                       </button>
                       <button
                         type="button"

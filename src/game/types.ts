@@ -61,7 +61,34 @@ export interface BillboardPiece {
   y: number; // normalized 0..1 on billboard
   scale: number;
   rotation: number; // degrees
+  shadedOutline?: boolean; // Bubble Throw-Up 3D shading outline (+1 Spray Can)
+  shadeColor?: string; // Forcefield / shadow outline tint
+  overlap?: boolean; // Wild Style tight interlocking overlap rim
+  extraCanCost?: number; // Extra cans spent on this piece (refunded on Undo/Clear)
 }
+
+export type BillboardSurfaceId = 'panel' | 'brick' | 'rolldown';
+
+export type FreehandCapId = 'spray' | 'marker' | 'drip';
+
+export interface BillboardStroke {
+  id: string;
+  color: string;
+  size: number; // brush thickness in px at 1040px wide billboard
+  cap: FreehandCapId;
+  under?: boolean; // true = paint behind stencil letters
+  pts: number[]; // flat normalized [x0, y0, x1, y1, ...] in 0..1
+}
+
+export const BILLBOARD_SURFACES: {
+  id: BillboardSurfaceId;
+  name: string;
+  tagline: string;
+}[] = [
+  { id: 'panel', name: 'Steel Panel', tagline: 'Corrugated Yard Wall' },
+  { id: 'brick', name: 'Brick Wall', tagline: 'Alley Red Masonry' },
+  { id: 'rolldown', name: 'Roll-Down', tagline: 'Shop Security Gate' },
+];
 
 export type SpecificTrickLock = 'GRIND' | 'FLIP' | 'SPIN' | 'ANY';
 
@@ -108,6 +135,7 @@ export type Obstacle =
       height: number;
       material: 'rust' | 'chrome' | 'hood';
       heightTier?: 'low' | 'mid' | 'high';
+      label?: string;
     }
   | {
       id: string;
@@ -117,6 +145,16 @@ export type Obstacle =
       width: number;
       height: number;
       bouncePower: number;
+    }
+  | {
+      id: string;
+      kind: 'ledge';
+      x: number;
+      y: number; // ground Y
+      width: number;
+      height: number; // e.g. 50 for 5ft ledge, 200 for 20ft crest deck
+      grindable?: boolean;
+      label?: string;
     }
   | {
       id: string;
@@ -185,6 +223,8 @@ export interface PersistentProgress {
   skateChallengeLetters: string[];
   skateUpgrades: Record<SkateUpgradeId, number>;
   billboardPieces: BillboardPiece[];
+  billboardSurface?: BillboardSurfaceId;
+  billboardStrokes?: BillboardStroke[];
   completedBonusWords: string[];
 }
 
@@ -226,15 +266,15 @@ export const GRAFFITI_UPGRADES: GraffitiUpgradeDef[] = [
     id: 'tag',
     name: 'Street Tag',
     caseRestriction: 'all',
-    description: 'Starter handstyle marker for both Capital & lowercase letters.',
+    description: 'Handstyle marker tag with flared lean, halo accent, underline swish & wet drips.',
     cost: 0,
     requiresSkateVictory: false,
   },
   {
     id: 'block',
-    name: 'Block Letters',
+    name: 'Stencil Cut',
     caseRestriction: 'all',
-    description: 'Heavy extruded 3D industrial block lettering with drop shadow.',
+    description: 'Real-world die-cut stencil block with physical bridges, overspray fog & corner ticks.',
     cost: 8,
     requiresSkateVictory: false,
   },
@@ -242,7 +282,7 @@ export const GRAFFITI_UPGRADES: GraffitiUpgradeDef[] = [
     id: 'bubble',
     name: 'Bubble Throw-Up',
     caseRestriction: 'upper',
-    description: 'Glossy inflated 90s bubble style exclusively for CAPITAL letters (A–Z).',
+    description: 'Inflated 90s throwie with bold keyline, cloud force-field, chrome fade & shine (A–Z).',
     cost: 14,
     requiresSkateVictory: false,
   },
@@ -250,8 +290,8 @@ export const GRAFFITI_UPGRADES: GraffitiUpgradeDef[] = [
     id: 'wildstyle',
     name: 'Lowercase Wild Style',
     caseRestriction: 'lower',
-    description: 'Razor-edged interlocking arrows & drips for lowercase letters (a–z). Collect 5/5 letters in the S.K.A.T.E. Showdown to unlock!',
-    cost: 0,
+    description: 'Interlocking beveled wildstyle with sharp arrows, force-field glow & splatter (a–z). Requires 1+ S.K.A.T.E. letter + 50 Cans!',
+    cost: 50,
     requiresSkateVictory: true,
   },
 ];

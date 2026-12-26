@@ -21,6 +21,9 @@ import {
 import firebaseConfig from '../firebase-applet-config.json';
 import {
   BillboardPiece,
+  BillboardStroke,
+  BillboardSurfaceId,
+  FreehandCapId,
   GraffitiStyleId,
   KittenId,
   PersistentProgress,
@@ -114,6 +117,8 @@ void testConnection();
 
 const VALID_KITTENS: KittenId[] = ['ginger', 'tuxedo', 'calico'];
 const VALID_STYLES: GraffitiStyleId[] = ['tag', 'block', 'bubble', 'wildstyle'];
+const VALID_SURFACES: BillboardSurfaceId[] = ['panel', 'brick', 'rolldown'];
+const VALID_CAPS: FreehandCapId[] = ['spray', 'marker', 'drip'];
 const VALID_SKATE_LETTERS = ['S', 'K', 'A', 'T', 'E'] as const;
 
 function normalizeSkateLetters(raw: unknown): string[] {
@@ -166,7 +171,55 @@ export function sanitizeProgressForCloud(
         typeof p.rotation === 'number' && Number.isFinite(p.rotation)
           ? Math.max(-45, Math.min(45, p.rotation))
           : 0,
+      ...(p.shadedOutline ? { shadedOutline: true } : {}),
+      ...(typeof p.shadeColor === 'string' && p.shadeColor.length > 0
+        ? { shadeColor: p.shadeColor.slice(0, 24) }
+        : {}),
+      ...(p.overlap ? { overlap: true } : {}),
+      ...(typeof p.extraCanCost === 'number' && Number.isFinite(p.extraCanCost) && p.extraCanCost > 0
+        ? { extraCanCost: clampInt(p.extraCanCost, 0, 10, 0) }
+        : {}),
     }));
+
+  const safeSurface: BillboardSurfaceId =
+    typeof progress.billboardSurface === 'string' &&
+    VALID_SURFACES.includes(progress.billboardSurface)
+      ? progress.billboardSurface
+      : 'panel';
+
+  const safeStrokes: BillboardStroke[] = (Array.isArray(progress.billboardStrokes)
+    ? progress.billboardStrokes
+    : []
+  )
+    .slice(0, 80)
+    .map((s, idx) => {
+      const cleanPts: number[] = [];
+      if (Array.isArray(s.pts)) {
+        const limit = Math.min(s.pts.length, 240);
+        for (let i = 0; i + 1 < limit; i += 2) {
+          const px = s.pts[i];
+          const py = s.pts[i + 1];
+          if (typeof px === 'number' && typeof py === 'number' && Number.isFinite(px) && Number.isFinite(py)) {
+            cleanPts.push(
+              Math.round(Math.max(0, Math.min(1, px)) * 10000) / 10000,
+              Math.round(Math.max(0, Math.min(1, py)) * 10000) / 10000
+            );
+          }
+        }
+      }
+      return {
+        id: typeof s.id === 'string' ? s.id.slice(0, 64) : `st_${idx}`,
+        color: typeof s.color === 'string' ? s.color.slice(0, 24) : '#F97316',
+        size:
+          typeof s.size === 'number' && Number.isFinite(s.size)
+            ? Math.max(2, Math.min(60, Math.round(s.size)))
+            : 14,
+        cap: VALID_CAPS.includes(s.cap) ? s.cap : 'spray',
+        ...(s.under ? { under: true } : {}),
+        pts: cleanPts,
+      };
+    })
+    .filter((s) => s.pts.length >= 2);
 
   const safeBonusWords = (Array.isArray(progress.completedBonusWords)
     ? progress.completedBonusWords
@@ -197,6 +250,8 @@ export function sanitizeProgressForCloud(
       magnet: clampInt(progress.skateUpgrades?.magnet, 0, 3, 0),
     },
     billboardPieces: safePieces,
+    billboardSurface: safeSurface,
+    billboardStrokes: safeStrokes,
     completedBonusWords: safeBonusWords,
   };
 }
@@ -210,11 +265,7 @@ export function cloudDocToProgress(data: Record<string, unknown>): PersistentPro
 
   const defeated = Boolean(data.defeatedDogAtSkate);
   const finalStyles =
-    defeated && !styles.includes('wildstyle')
-      ? ([...styles, 'wildstyle'] as GraffitiStyleId[])
-      : styles.length > 0
-      ? styles
-      : (['tag'] as GraffitiStyleId[]);
+    styles.length > 0 ? styles : (['tag'] as GraffitiStyleId[]);
 
   const upgradesRaw = (data.skateUpgrades as Record<string, unknown>) || {};
 
@@ -244,6 +295,14 @@ export function cloudDocToProgress(data: Record<string, unknown>): PersistentPro
     billboardPieces: Array.isArray(data.billboardPieces)
       ? (data.billboardPieces as BillboardPiece[])
       : [],
+    billboardSurface:
+      typeof data.billboardSurface === 'string' &&
+      VALID_SURFACES.includes(data.billboardSurface as BillboardSurfaceId)
+        ? (data.billboardSurface as BillboardSurfaceId)
+        : 'panel',
+    billboardStrokes: Array.isArray(data.billboardStrokes)
+      ? (data.billboardStrokes as BillboardStroke[])
+      : [],
     completedBonusWords: Array.isArray(data.completedBonusWords)
       ? (data.completedBonusWords as string[])
       : [],
@@ -268,6 +327,11 @@ export function mergeProgress(
     pieceMap.set(p.id, p);
   }
 
+  const strokeMap = new Map<string, BillboardStroke>();
+  for (const s of [...(cloud.billboardStrokes || []), ...(local.billboardStrokes || [])]) {
+    strokeMap.set(s.id, s);
+  }
+
   return {
     sprayCans: Math.max(local.sprayCans, cloud.sprayCans),
     highScore: Math.max(local.highScore, cloud.highScore),
@@ -288,6 +352,8 @@ export function mergeProgress(
       magnet: Math.max(local.skateUpgrades.magnet, cloud.skateUpgrades.magnet),
     },
     billboardPieces: Array.from(pieceMap.values()).slice(0, 120),
+    billboardSurface: local.billboardSurface || cloud.billboardSurface || 'panel',
+    billboardStrokes: Array.from(strokeMap.values()).slice(0, 80),
     completedBonusWords: Array.from(
       new Set([...cloud.completedBonusWords, ...local.completedBonusWords])
     ).slice(0, 50),

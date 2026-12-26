@@ -28,6 +28,8 @@ import { soundFX } from './game/audio';
 import { buildLevel, buildSkateDuelRounds } from './game/levels';
 import {
   BillboardPiece,
+  BillboardStroke,
+  BillboardSurfaceId,
   GameScreen,
   GraffitiStyleId,
   KITTEN_SKINS,
@@ -60,6 +62,8 @@ const DEFAULT_PROGRESS: PersistentProgress = {
     magnet: 0,
   },
   billboardPieces: [],
+  billboardSurface: 'panel',
+  billboardStrokes: [],
   completedBonusWords: [],
 };
 
@@ -89,13 +93,14 @@ function loadProgress(): PersistentProgress {
       skateChallengeLetters: SKATE_ORDER.filter((ch) => recordedSet.has(ch)),
       unlockedStyles:
         Array.isArray(parsed.unlockedStyles) && parsed.unlockedStyles.length > 0
-          ? parsed.defeatedDogAtSkate && !parsed.unlockedStyles.includes('wildstyle')
-            ? [...parsed.unlockedStyles, 'wildstyle']
-            : parsed.unlockedStyles
-          : parsed.defeatedDogAtSkate
-          ? ['tag', 'wildstyle']
+          ? parsed.unlockedStyles
           : ['tag'],
       billboardPieces: Array.isArray(parsed.billboardPieces) ? parsed.billboardPieces : [],
+      billboardSurface:
+        parsed.billboardSurface === 'brick' || parsed.billboardSurface === 'rolldown'
+          ? parsed.billboardSurface
+          : 'panel',
+      billboardStrokes: Array.isArray(parsed.billboardStrokes) ? parsed.billboardStrokes : [],
     };
   } catch {
     return DEFAULT_PROGRESS;
@@ -369,23 +374,41 @@ export default function App() {
     setScreen('SHOP_BILLBOARD');
   }, []);
 
-  const handlePaintPiece = useCallback((piece: BillboardPiece) => {
-    setProgress((prev) => {
-      const count = prev.unlockedLetterBank[piece.char] || 0;
-      if (count <= 0) return prev;
-      const nextBank = { ...prev.unlockedLetterBank };
-      if (count <= 1) {
-        delete nextBank[piece.char];
-      } else {
-        nextBank[piece.char] = count - 1;
-      }
-      return {
-        ...prev,
-        unlockedLetterBank: nextBank,
-        billboardPieces: [...prev.billboardPieces, piece],
-      };
-    });
-  }, []);
+  const handlePaintPiece = useCallback(
+    (piece: BillboardPiece, placement: 'front' | 'back' | 'weave' = 'front') => {
+      setProgress((prev) => {
+        const count = prev.unlockedLetterBank[piece.char] || 0;
+        if (count <= 0) return prev;
+        const extraCost = Math.max(0, piece.extraCanCost || 0);
+        if (prev.sprayCans < extraCost) return prev;
+        const nextBank = { ...prev.unlockedLetterBank };
+        if (count <= 1) {
+          delete nextBank[piece.char];
+        } else {
+          nextBank[piece.char] = count - 1;
+        }
+        let nextPieces: BillboardPiece[];
+        if (placement === 'back') {
+          nextPieces = [piece, ...prev.billboardPieces];
+        } else if (placement === 'weave' && prev.billboardPieces.length >= 1) {
+          nextPieces = [
+            ...prev.billboardPieces.slice(0, -1),
+            piece,
+            prev.billboardPieces[prev.billboardPieces.length - 1],
+          ];
+        } else {
+          nextPieces = [...prev.billboardPieces, piece];
+        }
+        return {
+          ...prev,
+          sprayCans: prev.sprayCans - extraCost,
+          unlockedLetterBank: nextBank,
+          billboardPieces: nextPieces,
+        };
+      });
+    },
+    []
+  );
 
   const handleUndoLastPiece = useCallback(() => {
     setProgress((prev) => {
@@ -393,25 +416,86 @@ export default function App() {
       const removed = prev.billboardPieces[prev.billboardPieces.length - 1];
       const nextBank = { ...prev.unlockedLetterBank };
       nextBank[removed.char] = (nextBank[removed.char] || 0) + 1;
+      const refund = Math.max(0, removed.extraCanCost || 0);
       return {
         ...prev,
+        sprayCans: prev.sprayCans + refund,
         unlockedLetterBank: nextBank,
         billboardPieces: prev.billboardPieces.slice(0, -1),
       };
     });
   }, []);
 
-  const handleClearBillboard = useCallback(() => {
+  const handleShiftBillboardLayer = useCallback((direction: 'tuck' | 'bring_top') => {
     setProgress((prev) => {
-      if (prev.billboardPieces.length === 0) return prev;
-      const nextBank = { ...prev.unlockedLetterBank };
-      for (const p of prev.billboardPieces) {
-        nextBank[p.char] = (nextBank[p.char] || 0) + 1;
+      if (prev.billboardPieces.length < 2) return prev;
+      const nextPieces = [...prev.billboardPieces];
+      if (direction === 'tuck') {
+        const last = nextPieces.pop()!;
+        nextPieces.unshift(last);
+      } else {
+        const first = nextPieces.shift()!;
+        nextPieces.push(first);
       }
       return {
         ...prev,
+        billboardPieces: nextPieces,
+      };
+    });
+  }, []);
+
+  const handleChangeBillboardSurface = useCallback((surface: BillboardSurfaceId) => {
+    setProgress((prev) => ({
+      ...prev,
+      billboardSurface: surface,
+    }));
+  }, []);
+
+  const handleAddBillboardStroke = useCallback((stroke: BillboardStroke) => {
+    setProgress((prev) => ({
+      ...prev,
+      billboardStrokes: [...(prev.billboardStrokes || []), stroke].slice(-80),
+    }));
+  }, []);
+
+  const handleUndoLastStroke = useCallback(() => {
+    setProgress((prev) => {
+      const list = prev.billboardStrokes || [];
+      if (list.length === 0) return prev;
+      return {
+        ...prev,
+        billboardStrokes: list.slice(0, -1),
+      };
+    });
+  }, []);
+
+  const handleClearBillboardStrokes = useCallback(() => {
+    setProgress((prev) => {
+      if (!prev.billboardStrokes || prev.billboardStrokes.length === 0) return prev;
+      return {
+        ...prev,
+        billboardStrokes: [],
+      };
+    });
+  }, []);
+
+  const handleClearBillboard = useCallback(() => {
+    setProgress((prev) => {
+      const hasPieces = prev.billboardPieces.length > 0;
+      const hasStrokes = (prev.billboardStrokes || []).length > 0;
+      if (!hasPieces && !hasStrokes) return prev;
+      const nextBank = { ...prev.unlockedLetterBank };
+      let refund = 0;
+      for (const p of prev.billboardPieces) {
+        nextBank[p.char] = (nextBank[p.char] || 0) + 1;
+        refund += Math.max(0, p.extraCanCost || 0);
+      }
+      return {
+        ...prev,
+        sprayCans: prev.sprayCans + refund,
         unlockedLetterBank: nextBank,
         billboardPieces: [],
+        billboardStrokes: [],
       };
     });
   }, []);
@@ -437,6 +521,13 @@ export default function App() {
     (styleId: GraffitiStyleId, cost: number) => {
       setProgress((prev) => {
         if (prev.unlockedStyles.includes(styleId) || prev.sprayCans < cost) {
+          return prev;
+        }
+        if (
+          styleId === 'wildstyle' &&
+          prev.skateChallengeLetters.length < 1 &&
+          !prev.defeatedDogAtSkate
+        ) {
           return prev;
         }
         return {
@@ -511,17 +602,12 @@ export default function App() {
         soundFX.roundWin();
       }
       setProgress((prev) => {
-        const nextStyles =
-          unlockedWildStyle && !prev.unlockedStyles.includes('wildstyle')
-            ? ([...prev.unlockedStyles, 'wildstyle'] as GraffitiStyleId[])
-            : prev.unlockedStyles;
         const canBonus = unlockedWildStyle ? 6 : wonShowdown ? 3 : 0;
         const nextRecorded = unlockedWildStyle ? [...SKATE_ORDER] : prev.skateChallengeLetters;
         return {
           ...prev,
           defeatedDogAtSkate: prev.defeatedDogAtSkate || unlockedWildStyle,
           skateChallengeLetters: nextRecorded,
-          unlockedStyles: nextStyles,
           skateBestScore: Math.max(prev.skateBestScore, playerTotalScore),
           sprayCans: prev.sprayCans + canBonus,
           dogHighScoreToBeat: unlockedWildStyle
@@ -841,6 +927,8 @@ export default function App() {
               kittenId={progress.selectedKitten}
               skateUpgrades={progress.skateUpgrades}
               billboardPieces={progress.billboardPieces}
+              billboardSurface={progress.billboardSurface || 'panel'}
+              billboardStrokes={progress.billboardStrokes || []}
               duelRound={activeDuelRound}
               duelRoundActive={duelRoundActive}
               duelRoundKey={duelRoundKey}
@@ -1031,6 +1119,11 @@ export default function App() {
               onSaveProgress={() => void handleSaveProgressAction()}
               onPaintPiece={handlePaintPiece}
               onUndoLastPiece={handleUndoLastPiece}
+              onShiftBillboardLayer={handleShiftBillboardLayer}
+              onChangeBillboardSurface={handleChangeBillboardSurface}
+              onAddBillboardStroke={handleAddBillboardStroke}
+              onUndoLastStroke={handleUndoLastStroke}
+              onClearBillboardStrokes={handleClearBillboardStrokes}
               onClearBillboard={handleClearBillboard}
               onTradeLettersForCans={handleTradeLettersForCans}
               onBuyGraffitiStyle={handleBuyGraffitiStyle}

@@ -66,6 +66,8 @@ service cloud.firestore {
           'skateChallengeLetters',
           'skateUpgrades',
           'billboardPieces',
+          'billboardSurface',
+          'billboardStrokes',
           'completedBonusWords',
           'createdAt',
           'updatedAt'
@@ -117,6 +119,8 @@ service cloud.firestore {
         data.billboardPieces is list &&
         data.billboardPieces.size() <= 120 &&
         (data.billboardPieces.size() == 0 || data.billboardPieces[0] is map) &&
+        (!('billboardSurface' in data) || (data.billboardSurface is string && data.billboardSurface in ['panel', 'brick', 'rolldown'])) &&
+        (!('billboardStrokes' in data) || (data.billboardStrokes is list && data.billboardStrokes.size() <= 80 && (data.billboardStrokes.size() == 0 || data.billboardStrokes[0] is map))) &&
         data.completedBonusWords is list &&
         data.completedBonusWords.size() <= 50 &&
         (data.completedBonusWords.size() == 0 || data.completedBonusWords[0] is string) &&
@@ -154,6 +158,8 @@ service cloud.firestore {
           'skateChallengeLetters',
           'skateUpgrades',
           'billboardPieces',
+          'billboardSurface',
+          'billboardStrokes',
           'completedBonusWords',
           'updatedAt'
         ]);
