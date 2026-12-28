@@ -43,6 +43,7 @@ const STYLE_SAMPLE_CHAR: Record<GraffitiStyleId, string> = {
   block: 'K',
   bubble: 'A',
   wildstyle: 'e',
+  oldenglish: 'G',
 };
 
 const STYLE_SAMPLE_COLOR: Record<GraffitiStyleId, string> = {
@@ -50,6 +51,7 @@ const STYLE_SAMPLE_COLOR: Record<GraffitiStyleId, string> = {
   block: '#38BDF8',
   bubble: '#F97316',
   wildstyle: '#84CC16',
+  oldenglish: '#F8FAFC',
 };
 
 const SHADE_OUTLINE_COLORS = [
@@ -1282,6 +1284,8 @@ export const ShopBillboardModal: React.FC<ShopBillboardModalProps> = ({
                               }
                             }}
                             className={`p-2 rounded-lg border text-left transition-colors cursor-pointer flex items-center gap-2 ${
+                              st.id === 'oldenglish' ? 'col-span-2 ' : ''
+                            }${
                               active
                                 ? 'bg-[#F97316]/15 border-[#F97316] text-[#F5EFE6]'
                                 : usable
@@ -1511,7 +1515,9 @@ export const ShopBillboardModal: React.FC<ShopBillboardModalProps> = ({
                   return (
                     <div
                       key={up.id}
-                      className="p-3.5 rounded-lg bg-[#101318] border border-[#2C3340] flex flex-col justify-between gap-3"
+                      className={`p-3.5 rounded-lg bg-[#101318] border border-[#2C3340] flex flex-col justify-between gap-3 ${
+                        up.id === 'oldenglish' ? 'sm:col-span-2' : ''
+                      }`}
                     >
                       <div className="flex items-start gap-3">
                         <StyleReferencePreview styleId={up.id} fontsReady={fontsReady} />

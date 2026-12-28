@@ -18,7 +18,7 @@ export interface KittenSkin {
   accentColor: string;
 }
 
-export type GraffitiStyleId = 'tag' | 'block' | 'bubble' | 'wildstyle';
+export type GraffitiStyleId = 'tag' | 'block' | 'bubble' | 'wildstyle' | 'oldenglish';
 
 export interface GraffitiUpgradeDef {
   id: GraffitiStyleId;
@@ -293,6 +293,14 @@ export const GRAFFITI_UPGRADES: GraffitiUpgradeDef[] = [
     description: 'Interlocking beveled wildstyle with sharp arrows, force-field glow & splatter (a–z). Requires 1+ S.K.A.T.E. letter + 50 Cans!',
     cost: 50,
     requiresSkateVictory: true,
+  },
+  {
+    id: 'oldenglish',
+    name: 'Old English',
+    caseRestriction: 'all',
+    description: 'Sharp Gothic blackletter calligraphy with 3D block shadow, antique gold pinstripe & flourishes.',
+    cost: 12,
+    requiresSkateVictory: false,
   },
 ];
 

@@ -116,7 +116,7 @@ async function testConnection() {
 void testConnection();
 
 const VALID_KITTENS: KittenId[] = ['ginger', 'tuxedo', 'calico'];
-const VALID_STYLES: GraffitiStyleId[] = ['tag', 'block', 'bubble', 'wildstyle'];
+const VALID_STYLES: GraffitiStyleId[] = ['tag', 'block', 'bubble', 'wildstyle', 'oldenglish'];
 const VALID_SURFACES: BillboardSurfaceId[] = ['panel', 'brick', 'rolldown'];
 const VALID_CAPS: FreehandCapId[] = ['spray', 'marker', 'drip'];
 const VALID_SKATE_LETTERS = ['S', 'K', 'A', 'T', 'E'] as const;
@@ -149,7 +149,7 @@ export function sanitizeProgressForCloud(
   const rawStyles = Array.isArray(progress.unlockedStyles)
     ? progress.unlockedStyles.filter((s): s is GraffitiStyleId => VALID_STYLES.includes(s))
     : [];
-  const dedupedStyles = Array.from(new Set<GraffitiStyleId>(['tag', ...rawStyles])).slice(0, 4);
+  const dedupedStyles = Array.from(new Set<GraffitiStyleId>(['tag', ...rawStyles])).slice(0, 5);
 
   const safePieces: BillboardPiece[] = (Array.isArray(progress.billboardPieces)
     ? progress.billboardPieces

@@ -851,6 +851,95 @@ export function drawGraffitiGlyph(
 
     ctx.restore();
     drawPaintDrips(ctx, color, size, 3, rand);
+  } else if (style === 'oldenglish') {
+    // Classic West Coast / Street Old English Blackletter:
+    // razor-sharp Gothic serifs (UnifrakturMaguntia), calligraphic side flourishes & diamonds,
+    // 3D bottom-right block shadow, antique gold inline pinstripe, satin metallic gradient, and crisp bevel.
+    drawOversprayMist(ctx, '#FACC15', size * 0.56, 14, 0.16, rand);
+    drawOversprayMist(ctx, color, size * 0.58, 16, 0.2, rand);
+
+    // Subtle symmetrical calligraphic flourishes & diamond pips
+    ctx.save();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
+    ctx.lineWidth = Math.max(1.2, size * 0.032);
+    ctx.lineCap = 'round';
+
+    // Top crown filigree curve
+    ctx.beginPath();
+    ctx.moveTo(-size * 0.28, -size * 0.44);
+    ctx.quadraticCurveTo(0, -size * 0.62, size * 0.28, -size * 0.44);
+    ctx.stroke();
+
+    // Bottom scroll underscore
+    ctx.beginPath();
+    ctx.moveTo(-size * 0.34, size * 0.42);
+    ctx.quadraticCurveTo(0, size * 0.54, size * 0.34, size * 0.42);
+    ctx.stroke();
+
+    // Small Gothic diamond lozenges (top center, left, right, bottom)
+    ctx.fillStyle = '#FACC15';
+    const drawDiamond = (dx: number, dy: number, r: number) => {
+      ctx.beginPath();
+      ctx.moveTo(dx, dy - r);
+      ctx.lineTo(dx + r * 0.78, dy);
+      ctx.lineTo(dx, dy + r);
+      ctx.lineTo(dx - r * 0.78, dy);
+      ctx.closePath();
+      ctx.fill();
+    };
+    const dr = Math.max(2.2, size * 0.062);
+    drawDiamond(0, -size * 0.56, dr);
+    drawDiamond(0, size * 0.52, dr * 0.9);
+    drawDiamond(-size * 0.44, 0, dr * 0.78);
+    drawDiamond(size * 0.44, 0, dr * 0.78);
+    ctx.restore();
+
+    ctx.font = `400 ${size * 1.24}px "UnifrakturMaguntia", "Old English Text MT", Georgia, serif`;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // 3D drop-shadow extrusion to bottom-right
+    const depth = Math.max(4, Math.round(size * 0.11));
+    for (let i = depth; i >= 1; i--) {
+      ctx.strokeStyle = i === depth ? '#05070A' : i > depth * 0.5 ? '#0F172A' : '#1E293B';
+      ctx.lineWidth = Math.max(5.5, size * 0.16);
+      ctx.strokeText(char, i * 0.85, i * 1.0);
+    }
+
+    // Heavy black Gothic outer border
+    ctx.strokeStyle = '#07090C';
+    ctx.lineWidth = Math.max(6.8, size * 0.21);
+    ctx.strokeText(char, 0, 0);
+
+    // Antique gold inline pinstripe rim for high contrast on steel, brick & shutter walls
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = Math.max(2.8, size * 0.088);
+    ctx.strokeText(char, 0, 0);
+
+    // Crisp inner dark separation keyline
+    ctx.strokeStyle = '#090B0E';
+    ctx.lineWidth = Math.max(1.5, size * 0.038);
+    ctx.strokeText(char, 0, 0);
+
+    // Satin metallic calligraphic fill
+    const oeGrad = ctx.createLinearGradient(0, -size * 0.46, 0, size * 0.44);
+    oeGrad.addColorStop(0, '#FFFFFF');
+    oeGrad.addColorStop(0.28, color);
+    oeGrad.addColorStop(0.68, hexToRgba(color, 0.92));
+    oeGrad.addColorStop(1, '#111827');
+    ctx.fillStyle = oeGrad;
+    ctx.fillText(char, 0, 0);
+
+    // Fine white highlight bevel shifted top-left
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = Math.max(0.9, size * 0.018);
+    ctx.strokeText(char, -size * 0.015, -size * 0.018);
+    ctx.restore();
+
+    // Subtle crisp wet paint drip
+    drawPaintDrips(ctx, color, size, 1, rand);
   }
 
   ctx.restore();

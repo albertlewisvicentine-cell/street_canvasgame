@@ -93,9 +93,9 @@ service cloud.firestore {
         data.unlockedLetterBank.size() <= 52 &&
         data.unlockedStyles is list &&
         data.unlockedStyles.size() >= 1 &&
-        data.unlockedStyles.size() <= 4 &&
+        data.unlockedStyles.size() <= 5 &&
         data.unlockedStyles[0] is string &&
-        data.unlockedStyles.hasOnly(['tag', 'block', 'bubble', 'wildstyle']) &&
+        data.unlockedStyles.hasOnly(['tag', 'block', 'bubble', 'wildstyle', 'oldenglish']) &&
         data.defeatedDogAtSkate is bool &&
         data.skateBestScore is int &&
         data.skateBestScore >= 0 &&
