@@ -15,6 +15,7 @@ import {
 import { ShopBillboardModal } from './components/ShopBillboardModal';
 import { LiveHudSnapshot, SkateCanvas } from './components/SkateCanvas';
 import { SkateDuelOverlay } from './components/SkateDuelOverlay';
+import { SnakeRun3DCanvas } from './components/SnakeRun3DCanvas';
 import { TouchController } from './components/TouchController';
 import {
   mergeProgress,
@@ -27,9 +28,15 @@ import {
 import { soundFX } from './game/audio';
 import { buildLevel, buildSkateDuelRounds } from './game/levels';
 import {
+  INITIAL_SNAKE_SNAPSHOT,
+  SnakeCamMode,
+  SnakeRaceSnapshot,
+} from './game/snakeRun/types';
+import {
   BillboardPiece,
   BillboardStroke,
   BillboardSurfaceId,
+  DuelDifficulty,
   GameScreen,
   GraffitiStyleId,
   KITTEN_SKINS,
@@ -146,12 +153,18 @@ export default function App() {
   const progressRef = useRef<PersistentProgress>(progress);
   progressRef.current = progress;
 
-  // S.K.A.T.E. duel state
+  // S.K.A.T.E. duel & 3D snake run state
   const [duelRoundActive, setDuelRoundActive] = useState<boolean>(false);
   const [duelRoundKey, setDuelRoundKey] = useState<number>(0);
-  const [activeDuelRound, setActiveDuelRound] = useState<SkateDuelRound>(
-    () => buildSkateDuelRounds(1)[0]
-  );
+  const activeDuelRound = useMemo<SkateDuelRound>(() => buildSkateDuelRounds(1)[0], []);
+  const [snakeSnapshot, setSnakeSnapshot] = useState<SnakeRaceSnapshot>(INITIAL_SNAKE_SNAPSHOT);
+  const [snakeCamMode, setSnakeCamMode] = useState<SnakeCamMode>('helmet');
+  const [snakeTargetLetter, setSnakeTargetLetter] = useState<string>('S');
+  const [snakeDifficulty, setSnakeDifficulty] = useState<DuelDifficulty>('medium');
+
+  const handleToggleSnakeCam = useCallback(() => {
+    setSnakeCamMode((prev) => (prev === 'helmet' ? 'chase' : 'helmet'));
+  }, []);
 
   const virtualInputRef = useRef<VirtualInputState>({
     held: { left: false, right: false, grind: false },
@@ -562,6 +575,7 @@ export default function App() {
     setDuelRoundActive(false);
     setDuelRoundKey((k) => k + 1);
     setHud(INITIAL_HUD);
+    setSnakeSnapshot(INITIAL_SNAKE_SNAPSHOT);
     setScreen('SKATE_DUEL');
   }, []);
 
@@ -916,28 +930,45 @@ export default function App() {
         </div>
       )}
 
-      {/* ACTIVE GAMEPLAY OR S.K.A.T.E. DUEL CANVAS */}
+      {/* ACTIVE GAMEPLAY OR 3D S.K.A.T.E. SNAKE RUN */}
       {screen !== 'TITLE_MENU' && (
         <div className="relative w-full h-full flex items-center justify-center bg-[#0B0D11]">
-          <div className="w-full h-full max-w-[1600px] max-h-[820px] aspect-[1280/560] relative">
-            <SkateCanvas
-              mode={screen === 'SKATE_DUEL' ? 'duel' : 'course'}
-              paused={screen === 'PAUSED' || screen === 'SHOP_BILLBOARD'}
-              levelConfig={currentLevelConfig}
-              kittenId={progress.selectedKitten}
-              skateUpgrades={progress.skateUpgrades}
-              billboardPieces={progress.billboardPieces}
-              billboardSurface={progress.billboardSurface || 'panel'}
-              billboardStrokes={progress.billboardStrokes || []}
-              duelRound={activeDuelRound}
-              duelRoundActive={duelRoundActive}
-              duelRoundKey={duelRoundKey}
-              virtualInputRef={virtualInputRef}
-              onHudUpdate={setHud}
-              onLevelComplete={handleLevelComplete}
-              onPauseToggle={handlePauseToggle}
-            />
-          </div>
+          {screen === 'SKATE_DUEL' ? (
+            <div className="w-full h-full relative">
+              <SnakeRun3DCanvas
+                kittenId={progress.selectedKitten}
+                skateUpgrades={progress.skateUpgrades}
+                targetLetter={snakeTargetLetter}
+                difficulty={snakeDifficulty}
+                raceActive={duelRoundActive}
+                raceKey={duelRoundKey}
+                cameraMode={snakeCamMode}
+                onToggleCamera={handleToggleSnakeCam}
+                virtualInputRef={virtualInputRef}
+                onSnapshot={setSnakeSnapshot}
+              />
+            </div>
+          ) : (
+            <div className="w-full h-full max-w-[1600px] max-h-[820px] aspect-[1280/560] relative">
+              <SkateCanvas
+                mode="course"
+                paused={screen === 'PAUSED' || screen === 'SHOP_BILLBOARD'}
+                levelConfig={currentLevelConfig}
+                kittenId={progress.selectedKitten}
+                skateUpgrades={progress.skateUpgrades}
+                billboardPieces={progress.billboardPieces}
+                billboardSurface={progress.billboardSurface || 'panel'}
+                billboardStrokes={progress.billboardStrokes || []}
+                duelRound={activeDuelRound}
+                duelRoundActive={false}
+                duelRoundKey={duelRoundKey}
+                virtualInputRef={virtualInputRef}
+                onHudUpdate={setHud}
+                onLevelComplete={handleLevelComplete}
+                onPauseToggle={handlePauseToggle}
+              />
+            </div>
+          )}
 
           {/* LOW-OCCLUSION COURSE HUD (>85% viewport unobstructed) */}
           {(screen === 'PLAYING' || screen === 'PAUSED') && (
@@ -1134,27 +1165,26 @@ export default function App() {
             />
           )}
 
-          {/* S.K.A.T.E. DUEL OVERLAY */}
+          {/* 3D S.K.A.T.E. SNAKE RUN OVERLAY */}
           {screen === 'SKATE_DUEL' && (
             <SkateDuelOverlay
-              levelNumber={progress.currentLevel}
-              dogHighScoreToBeat={progress.dogHighScoreToBeat}
               sprayCans={progress.sprayCans}
               recordedChallengeLetters={progress.skateChallengeLetters}
-              hud={hud}
+              snapshot={snakeSnapshot}
               roundActive={duelRoundActive}
-              roundKey={duelRoundKey}
-              onRoundChange={setActiveDuelRound}
+              difficulty={snakeDifficulty}
+              cameraMode={snakeCamMode}
+              onDifficultyChange={setSnakeDifficulty}
+              onTargetLetterChange={setSnakeTargetLetter}
+              onToggleCamera={handleToggleSnakeCam}
               onSetRoundActive={setDuelRoundActive}
               onTriggerRoundReset={() => {
                 setDuelRoundKey((k) => k + 1);
-                setHud((prev) => ({
-                  ...prev,
-                  score: 0,
-                  dogLiveScore: 0,
-                  duelRaceWinner: null,
-                  duelSeqIndex: 0,
-                }));
+                setSnakeSnapshot({
+                  ...INITIAL_SNAKE_SNAPSHOT,
+                  cameraMode: snakeCamMode,
+                  countdown: 3,
+                });
               }}
               onRecordChallengeLetter={handleRecordChallengeLetter}
               onSpendChallengeCans={handleSpendChallengeCans}
